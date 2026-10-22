@@ -54,7 +54,7 @@ export type BatchStatus =
 // currentStage/counts are already cached rather than read live per-consumer.
 // Null when the batch has no stage yet, or that stage hasn't recorded one
 // (e.g. a preprocessing batch before its first job start).
-export type BatchProductType = 'watch' | 'ring' | 'bracelet' | 'earring' | 'generic'
+export type BatchProductType = 'watch' | 'ring' | 'bracelet' | 'earring' | 'gemstone' | 'generic'
 
 // Testing vs Production (Phase 10F) — independent numbering/title prefix per
 // mode (see batchModel.formatBatchTitle), filterable on Home. Optional so
@@ -96,6 +96,9 @@ export interface StageRef {
 export interface StageImageAssets {
   frontFullImage?: string
   frontImage?: string
+  // Gemstone's independently-generated production branch.
+  initialTrim?: string
+  correctedImage?: string
   // Ring & Bracelet (Phase 10C/10D) — whether the shank mask found a real
   // hole/rim topology (true) or fell back to a low-confidence estimate
   // (false). Persisted here (not just in the live job's in-memory state) so
@@ -131,6 +134,13 @@ export interface StageImageRecord {
   // runner. Non-destructive — flagging never removes the image or its
   // output files, only excludes it from StageCounts.succeeded.
   needsFixing?: boolean
+  // Machine-routed review context (Gemstone tilt correction); separate from
+  // the human's optional Needs Fixing note/decision.
+  reviewStage?: string
+  reviewReason?: string
+  technicalMessage?: string
+  errorCode?: string
+  failedStage?: string
 }
 
 export interface StageRecord {
@@ -184,4 +194,3 @@ export interface BatchSummaryRecord {
 export interface BatchDetailRecord extends BatchSummaryRecord {
   stages: StageRecord[]
 }
-

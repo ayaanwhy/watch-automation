@@ -77,6 +77,10 @@ export type AutomationErrorCode =
   | 'EDITING_OUTPUT_MISSING'
   | 'EDITING_OUTPUT_INVALID'
   | 'EDITING_TRIM_FAILED'
+  | 'GEMSTONE_TILT_REVIEW'
+  | 'GEMSTONE_POST_TRIM_FAILED'
+  | 'GEMSTONE_COMPARE_FAILED'
+  | 'GEMSTONE_FRONT_IMAGE_FAILED'
   // ring segmentation (PixelForge-derived model; runs inside Ring Editing)
   | 'RING_SEGMENTATION_MODEL_UNAVAILABLE'
   | 'RING_SEGMENTATION_RUNTIME_ERROR'
@@ -192,6 +196,10 @@ export const AUTOMATION_ERROR_CATALOG: Record<AutomationErrorCode, CatalogEntry>
   EDITING_MALFORMED_RESULT: { stage: 'editing', message: () => 'The editing process returned an unreadable result.', action: 'Retry the run.', retryable: true },
   EDITING_OUTPUT_MISSING: { stage: 'editing', message: c => `Editing finished but produced no output${forSku(c)}.`, action: 'Retry the run.', retryable: true },
   EDITING_TRIM_FAILED: { stage: 'editing', message: c => `Trimming to the edges failed${forSku(c)} (the image has no visible content).`, action: 'Check that background removal left a visible subject, then retry.', retryable: true },
+  GEMSTONE_TILT_REVIEW: { stage: 'editing', message: c => `Tilt correction needs manual review${forSku(c)}.`, action: 'Inspect the corrected image and fix its orientation manually, then retry this image.', retryable: true },
+  GEMSTONE_POST_TRIM_FAILED: { stage: 'editing', message: c => `The post-correction trim failed${forSku(c)}.`, action: 'Check the corrected image has visible content, then retry this image.', retryable: true },
+  GEMSTONE_COMPARE_FAILED: { stage: 'editing', message: c => `Compare generation failed${forSku(c)}.`, action: 'Check Width and Height metadata and retry this image.', retryable: true },
+  GEMSTONE_FRONT_IMAGE_FAILED: { stage: 'editing', message: c => `Front-image generation failed${forSku(c)}.`, action: 'Check Width, Height and Shape metadata and retry this image.', retryable: true },
   RING_SEGMENTATION_MODEL_UNAVAILABLE: { stage: 'editing', message: c => `The Ring segmentation model is unavailable${forSku(c)}.`, action: 'Install the Ring segmentation model (run preprocessing/RingBracelet/ring_segmentation/install_models.py, or point RING_SEGMENTATION_MODEL_DIR at the model files), then retry the image.', retryable: true },
   RING_SEGMENTATION_RUNTIME_ERROR: { stage: 'editing', message: c => `Ring segmentation could not run${forSku(c)}: its Python runtime is not usable.`, action: 'Install onnxruntime (see preprocessing/RingBracelet/ring_segmentation/requirements.txt) in the Python environment, then retry the image.', retryable: true },
   RING_SEGMENTATION_INFERENCE_FAILED: { stage: 'editing', message: c => `The Ring segmentation model failed while processing${forSku(c)}.`, action: 'Retry the image; expand the details for the technical reason.', retryable: true },

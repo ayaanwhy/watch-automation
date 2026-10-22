@@ -50,6 +50,12 @@ import type {
   EarringDonePayload,
   EarringFolderPrefs,
   EarringValidatePayload,
+  GemstoneStartPayload,
+  GemstoneStartResult,
+  GemstoneDonePayload,
+  GemstoneEventPayload,
+  GemstoneValidatePayload,
+  GemstoneFolderPrefs,
   AppearancePrefs,
   ShadowProfileDefinitionSavePayload,
   ShadowPreviewRenderPayload,
@@ -151,6 +157,13 @@ declare global {
       invoke(channel: 'prefs:load-earring-folders'): Promise<EarringFolderPrefs>
       invoke(channel: 'prefs:save-earring-folders', payload: EarringFolderPrefs): Promise<void>
       invoke(channel: 'earring:validate-input', payload: EarringValidatePayload): Promise<BatchValidationResult>
+      invoke(channel: 'gemstone:start', payload: GemstoneStartPayload): Promise<GemstoneStartResult>
+      invoke(channel: 'gemstone:cancel', payload: { jobId: string }): Promise<{ ok: boolean }>
+      invoke(channel: 'gemstone:validate-input', payload: GemstoneValidatePayload): Promise<BatchValidationResult>
+      on(channel: 'gemstone:event', listener: (payload: GemstoneEventPayload) => void): () => void
+      on(channel: 'gemstone:done', listener: (payload: GemstoneDonePayload) => void): () => void
+      invoke(channel: 'prefs:load-gemstone-folders'): Promise<GemstoneFolderPrefs>
+      invoke(channel: 'prefs:save-gemstone-folders', payload: GemstoneFolderPrefs): Promise<void>
 
       // Shadow profiles (Phase 13H)
       invoke(channel: 'prefs:load-shadow-profile-definitions'): Promise<ShadowProfileDefinitions>

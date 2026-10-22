@@ -26,14 +26,13 @@
   padding: var(--space-4);
 }
 
-/* Secondary navigation column: a fixed-progress card on top, a virtualized
-   thumbnail strip filling the rest — scales naturally to any batch size
-   since ThumbnailGrid's own virtualization is untouched, just given a
-   narrower box to lay columns out in. */
+/* Secondary navigation column: give the virtualized thumbnail grid enough
+   width to show multiple useful-sized columns, while the preview keeps the
+   remaining space. The grid owns its vertical scrolling and virtualization. */
 .sidebar {
-  width: 300px;
-  min-width: 240px;
-  flex-shrink: 1;
+  width: clamp(340px, 32vw, 500px);
+  min-width: 320px;
+  flex-shrink: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -42,6 +41,7 @@
 
 .gridArea {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   background: var(--surface-1);
   border-radius: var(--radius-14);

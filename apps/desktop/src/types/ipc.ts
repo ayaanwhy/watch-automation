@@ -178,7 +178,7 @@ export type UpscaleFactor = 1 | 2 | 4
 // 'earring' added in Phase 12A — Universal Preprocessing support only
 // (plugins/earring.py, target selector). The dedicated Earring editing
 // destination/workflow is introduced in Phase 12C.
-export type ProductType = 'watch' | 'bracelet' | 'ring' | 'earring' | 'generic'
+export type ProductType = 'watch' | 'bracelet' | 'ring' | 'earring' | 'gemstone' | 'generic'
 
 // Phase 10A — which preprocessing stages to run. Not persisted (each run
 // defaults to both); recorded on the batch stage config purely for history.
@@ -591,6 +591,46 @@ export interface EarringDonePayload {
   // technical detail only.
   fatalError?: string
 }
+
+// Shared headless Gemstone processor entry point. Legacy supplies a metadata
+// sheet using the column contract evidenced by the three reference scripts;
+// Sandbox supplies its already-normalized dimensions and Shape instead.
+export interface GemstoneStartPayload {
+  inputDir: string
+  outputDir: string
+  metadataFilePath?: string
+  items?: Array<{ sku: string; displaySku?: string; widthMm: number | null; heightMm: number | null; shape: string | null; stockCode?: string; stockItemId?: string }>
+  workspaceDir?: string
+  resumeFromStage?: string
+  batchId?: string
+  pythonPath?: string
+}
+export type GemstoneStartResult = { ok: true; jobId: string } | { ok: false; error: string }
+export interface GemstoneDonePayload {
+  jobId: string
+  exitCode: number | null
+  succeeded: number
+  failed: number
+  needsFixing?: number
+  totalDurationMs: number
+  cancelledByUser: boolean
+  spawnError?: string
+  failureKind?: 'spawn' | 'timeout'
+  fatalError?: string
+  errorCode?: string
+  technicalMessage?: string
+}
+export type GemstoneEventPayload = { jobId: string } & (
+  | { type: 'start'; total: number; images: string[] }
+  | { type: 'progress'; index?: number; total?: number; image: string; stage: string; status: 'start' | 'done' }
+  | { type: 'complete'; index?: number; total?: number; image: string; compare?: string; frontImage?: string; needs_fixing?: boolean; review_reason?: string; review_stage?: string; initial_trim?: string; duration_ms?: number }
+  | { type: 'error'; index?: number; total?: number; image: string; error: string; fatal: boolean; stage?: string; code?: string; technical_message?: string }
+  | { type: 'fatal'; error: string }
+  | { type: 'cancel_requested' }
+  | { type: 'done'; succeeded: number; failed: number; total_duration_ms: number; cancelled: boolean }
+)
+export interface GemstoneValidatePayload { inputDir: string }
+export interface GemstoneFolderPrefs { inputDir: string | null; outputDir: string | null; metadataFilePath: string | null }
 
 // One shared slot (unlike Ring/Bracelet's product-keyed prefs) — there's
 // only one Earring product to remember folders for. Bundles the metadata

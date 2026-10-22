@@ -10,7 +10,7 @@ import type { RingBraceletImageState } from '../../context/RingBraceletJobContex
 import styles from '../shared/PreviewPanel.module.css'
 
 interface RingBraceletImagePreviewPanelProps {
-  image: RingBraceletImageState | null
+  image: (RingBraceletImageState & { reviewReason?: string | null }) | null
   inputDir: string
   // Fullscreen review (Phase 10F) — see ImagePreviewPanel's identical prop.
   onExpand?: () => void
@@ -144,6 +144,12 @@ export function RingBraceletImagePreviewPanel({
       <div className={styles.singleBox}>
         <img className={styles.singleImage} src={inputSrc} alt={image.name} draggable={false} />
       </div>
+      {image.status === 'completed' && image.needsFixing === true && image.reviewReason && (
+        <div className={styles.needsFixing}>
+          <Flag size={14} strokeWidth={1.5} className={styles.needsFixingIcon} aria-hidden="true" />
+          <span>Needs Manual Review — {image.reviewReason}</span>
+        </div>
+      )}
       {image.status === 'failed' && (
         <div className={styles.statusFailed}>Failed{image.error ? `: ${image.error}` : ''}</div>
       )}

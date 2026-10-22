@@ -9,9 +9,11 @@ import { useToast } from '../components/ui/ToastHost'
 import BatchSetup from './BatchSetup'
 import { useRingBraceletFolders } from '../hooks/useRingBraceletFolders'
 import { useEarringFolders } from '../hooks/useEarringFolders'
+import { useGemstoneFolders } from '../hooks/useGemstoneFolders'
 import { usePythonInterpreter } from '../hooks/usePythonInterpreter'
 import { useRingBraceletJob } from '../context/RingBraceletJobContext'
 import { useEarringJob } from '../context/EarringJobContext'
+import { useGemstoneJob } from '../context/GemstoneJobContext'
 import { PROCESSING_MODE_OPTIONS } from '../constants/processingMode'
 import type { ProcessingMode } from '../constants/processingMode'
 import type { BatchState } from '../types/annotation'
@@ -27,6 +29,7 @@ const PRODUCT_OPTIONS: { value: EditingProduct; label: string }[] = [
   { value: 'ring', label: 'Ring' },
   { value: 'bracelet', label: 'Bracelet' },
   { value: 'earring', label: 'Earring' },
+  { value: 'gemstone', label: 'Gemstone' },
 ]
 
 const MODE_OPTIONS: { value: BatchMode; label: string }[] = [
@@ -57,6 +60,7 @@ interface EditingSetupProps {
   // Earring (Phase 12C) — same role as onCreateRingBraceletBatch, no product
   // param needed since there's only one Earring product.
   onCreateEarringBatch: (sourceDir: string, title: string, resumeBatchId?: string) => Promise<string>
+  onCreateGemstoneBatch: (sourceDir: string, title: string) => Promise<string>
   // Hoop Manual boundary placement (Phase 12E) — called instead of starting
   // the job when Manual mode has at least one Hoop SKU present. Carries the
   // already-updated batch detail (from the batch-registry:update-stage call
@@ -101,6 +105,7 @@ export default function EditingSetup({
   handoffFolder,
   onCreateRingBraceletBatch,
   onCreateEarringBatch,
+  onCreateGemstoneBatch,
   onEnterHoopBoundaryEditor,
   mode,
   onModeChange,
@@ -137,6 +142,18 @@ export default function EditingSetup({
     )
   }
 
+  if (product === 'gemstone') {
+    return (
+      <GemstoneFields
+        initialBatchName={initialBatchName}
+        onCreateBatch={onCreateGemstoneBatch}
+        mode={mode}
+        onModeChange={onModeChange}
+        productSelector={productSelector}
+      />
+    )
+  }
+
   return (
     <EarringFields
       initialBatchName={initialBatchName}
@@ -147,6 +164,102 @@ export default function EditingSetup({
       onModeChange={onModeChange}
       productSelector={productSelector}
     />
+  )
+}
+
+function GemstoneFields({
+  initialBatchName,
+  onCreateBatch,
+  mode,
+  onModeChange,
+  productSelector,
+}: {
+  initialBatchName: string
+  onCreateBatch: (sourceDir: string, title: string) => Promise<string>
+  mode: BatchMode
+  onModeChange: (mode: BatchMode) => void
+  productSelector: ReactNode
+}) {
+  const folders = useGemstoneFolders()
+  const python = usePythonInterpreter()
+  const job = useGemstoneJob()
+  const [batchName, setBatchName] = useState(initialBatchName)
+  const [starting, setStarting] = useState(false)
+  const [validation, setValidation] = useState<BatchValidationResult | null>(null)
+  const [validating, setValidating] = useState(false)
+
+  useEffect(() => {
+    if (!folders.inputDir) { setValidation(null); return }
+    let cancelled = false
+    setValidating(true)
+    void window.api.invoke('gemstone:validate-input', { inputDir: folders.inputDir }).then(result => {
+      if (!cancelled) { setValidation(result); setValidating(false) }
+    })
+    return () => { cancelled = true }
+  }, [folders.inputDir])
+
+  const canStart = !!folders.inputDir && !!folders.outputDir && !!folders.metadataFilePath && python.isValid &&
+    validation?.ok === true && !starting && job.phase !== 'running'
+  const summaryItems: ConsoleSummaryItem[] = [
+    { label: 'Product', value: 'Gemstone' },
+    { label: 'Images', value: validation?.ok ? String(validation.imageCount) : '—' },
+    { label: 'Editing', value: 'Trim · Tilt correction · Compare · Front image' },
+    { label: 'Mode', value: mode === 'testing' ? 'Testing' : 'Production' },
+  ]
+
+  async function pickInput(explicitPath?: string) {
+    if (starting) return
+    const path = explicitPath ?? await window.api.invoke('dialog:openFolder', { historyKey: 'gemstone-input' })
+    if (path !== null) folders.setInputDir(path)
+  }
+  async function pickOutput(explicitPath?: string) {
+    if (starting) return
+    const path = explicitPath ?? await window.api.invoke('dialog:openFolder', { historyKey: 'gemstone-output' })
+    if (path !== null) folders.setOutputDir(path)
+  }
+  async function pickMetadata(explicitPath?: string) {
+    if (starting) return
+    const path = explicitPath ?? await window.api.invoke('dialog:openFile', {
+      historyKey: 'gemstone-metadata', filters: [{ name: 'Gemstone Metadata', extensions: ['xlsx', 'xlsm', 'xls', 'csv'] }],
+    })
+    if (path !== null) folders.setMetadataFilePath(path)
+  }
+  async function start() {
+    if (!canStart) return
+    setStarting(true)
+    try {
+      const batchId = await onCreateBatch(folders.inputDir, batchName)
+      await job.start({
+        inputDir: folders.inputDir,
+        outputDir: folders.outputDir,
+        metadataFilePath: folders.metadataFilePath,
+        batchId,
+        ...(python.override.trim() ? { pythonPath: python.override.trim() } : {}),
+      })
+    } finally { setStarting(false) }
+  }
+
+  return (
+    <ConsoleLayout
+      title="Editing"
+      subtitle="Configure Gemstone editing for a new batch."
+      headerExtra={productSelector}
+      summary={<ConsoleSummaryPanel items={summaryItems} onStart={start} canStart={canStart} starting={starting} error={job.startError} />}
+    >
+      <div className={styles.nameField}>
+        <label className={styles.nameLabel}>Batch Name (optional)</label>
+        <input className={styles.nameInput} value={batchName} onChange={event => setBatchName(event.target.value)} disabled={starting} placeholder="Gemstone batch" />
+      </div>
+      <SegmentedControl label="Batch Mode" options={MODE_OPTIONS} value={mode} onChange={onModeChange} disabled={starting} />
+      <PathField label="Input Folder" value={folders.inputDir} placeholder="Select preprocessed images" onPick={() => pickInput()} onDropPath={pickInput} disabled={starting} />
+      {validating && <p className={styles.helperText}>Checking input folder…</p>}
+      {!validating && validation?.ok && <p className={styles.helperText}>{validation.imageCount} images found.</p>}
+      {!validating && validation && !validation.ok && <div className={styles.errorBanner}>{validation.errors.join(' ')}</div>}
+      <PathField label="Gemstone Metadata Sheet" value={folders.metadataFilePath} placeholder="SKU, Width, Height, Shape (optional Stock Code / Stock Item ID)" onPick={() => pickMetadata()} onDropPath={pickMetadata} disabled={starting} />
+      <p className={styles.helperText}>Width and Height are millimeters. Shape follows the source sheet; it is never inferred.</p>
+      <PathField label="Output Folder" value={folders.outputDir} placeholder="Select folder for compare and front images" onPick={() => pickOutput()} onDropPath={pickOutput} disabled={starting} />
+      {!python.isValid && <div className={styles.errorBanner}>A usable Python interpreter is required for Gemstone Editing.</div>}
+    </ConsoleLayout>
   )
 }
 

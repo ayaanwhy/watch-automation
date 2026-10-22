@@ -193,6 +193,12 @@ describe('N. validation results — all four levels', () => {
       expect(validateSandboxProductData(item).level).toBe('valid')
     })
 
+    it('preserves only explicitly supplied tilt identifiers; SKU is never aliased to Stock Code or Stock Item ID', () => {
+      const item = gem({ widthMm: 6, heightMm: 4, shape: 'Pear', stockCode: '  CODE-1 ', stockItemId: 'ID-1' })
+      expect(item).toMatchObject({ stockCode: 'CODE-1', stockItemId: 'ID-1' })
+      expect(gem({ widthMm: 6, heightMm: 4, shape: 'Pear' })).not.toHaveProperty('stockCode')
+    })
+
     it('missing Shape is INVALID with MISSING_GEMSTONE_SHAPE — never silently defaulted', () => {
       const item = gem({ widthMm: 6, heightMm: 4 })
       expect(item.measurement).toMatchObject({ kind: 'gemstone', shape: null })

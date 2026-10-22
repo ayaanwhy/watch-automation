@@ -61,9 +61,17 @@ interface ThumbnailGridProps {
   onToggleCheck?: (name: string) => void
 }
 
-const CELL_SIZE = 92
+const MIN_CELL_SIZE = 108
+const MAX_CELL_SIZE = 144
 const GAP = 8
 const BUFFER_ROWS = 3
+
+export function calculateThumbnailGridLayout(containerWidth: number) {
+  const width = Number.isFinite(containerWidth) && containerWidth > 0 ? containerWidth : MIN_CELL_SIZE
+  const columns = Math.max(1, Math.floor((width + GAP) / (MIN_CELL_SIZE + GAP)))
+  const cellSize = Math.min(MAX_CELL_SIZE, Math.max(MIN_CELL_SIZE, (width - GAP * (columns - 1)) / columns))
+  return { columns, cellSize, rowHeight: cellSize + GAP, gap: GAP }
+}
 
 // Hand-rolled row-windowed virtualization — no thumbnail generation/caching
 // (explicit Phase 9 decision: file:// + virtualization + lazy loading first,
@@ -111,8 +119,7 @@ export function ThumbnailGrid({
     })
   }
 
-  const columns = Math.max(1, Math.floor((containerWidth + GAP) / (CELL_SIZE + GAP)))
-  const rowHeight = CELL_SIZE + GAP
+  const { columns, cellSize, rowHeight } = calculateThumbnailGridLayout(containerWidth)
   const totalRows = Math.ceil(images.length / columns)
   const totalHeight = totalRows * rowHeight
 
@@ -155,9 +162,9 @@ export function ThumbnailGrid({
               onToggleCheck={onToggleCheck ? () => onToggleCheck(img.name) : undefined}
               style={{
                 top: row * rowHeight,
-                left: col * (CELL_SIZE + GAP),
-                width: CELL_SIZE,
-                height: CELL_SIZE,
+                left: col * (cellSize + GAP),
+                width: cellSize,
+                height: cellSize,
               }}
             />
           )

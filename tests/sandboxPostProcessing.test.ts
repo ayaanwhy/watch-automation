@@ -50,7 +50,7 @@ describe('SANDBOX_POST_PROCESSING_SCRIPTS — canonical order (as supplied)', ()
   })
 
   it('Gemstone matches the given canonical order exactly', () => {
-    expect(SANDBOX_POST_PROCESSING_SCRIPTS.gemstone.map(s => s.id)).toEqual(['resizeGems', 'compressorNew'])
+    expect(SANDBOX_POST_PROCESSING_SCRIPTS.gemstone.map(s => s.id)).toEqual(['compressorNew'])
   })
 
   it('autoMCFF and autoMeasurementCalculator are the only optional scripts; everything else is compulsory', () => {

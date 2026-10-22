@@ -1,0 +1,21 @@
+.stageChain {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  list-style: none;
+  color: var(--color-text-secondary, #6b7280);
+  font-size: 12px;
+}
+
+.stageChain li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stageChain li[data-status='running'] { color: var(--color-accent, #2563eb); }
+.stageChain li[data-status='done'] { color: var(--color-success, #16803c); }
+.stageChain li[data-status='failed'] { color: var(--color-danger, #c62828); }
+.stageChain li span { width: 12px; font-weight: 700; }

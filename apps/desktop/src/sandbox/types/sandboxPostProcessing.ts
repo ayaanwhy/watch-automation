@@ -42,7 +42,6 @@ export const SANDBOX_POST_PROCESSING_SCRIPTS: Record<SandboxProductType, Sandbox
     { id: 'compressorNew', label: 'Compressor', compulsory: true },
   ],
   gemstone: [
-    { id: 'resizeGems', label: 'Resize Gems', compulsory: true },
     { id: 'compressorNew', label: 'Compressor', compulsory: true },
   ],
 }

@@ -26,6 +26,7 @@ import type {
   RingBraceletFolderPrefsSavePayload,
   EditingHandoffOptionsPrefs,
   EarringFolderPrefs,
+  GemstoneFolderPrefs,
   AppearancePrefs,
   ShadowProfileDefinitionSavePayload,
 } from '../../src/types/ipc'
@@ -39,6 +40,7 @@ const DEFAULT_APPEARANCE_PREFS: AppearancePrefs = {
 
 const PREFS_FILENAME = 'last-batch.json'
 const EDITING_HANDOFF_OPTIONS_FILENAME = 'editing-handoff-options.json'
+const GEMSTONE_FOLDERS_FILENAME = 'gemstone-folders.json'
 
 function prefsFilePath(): string {
   return join(app.getPath('userData'), PREFS_FILENAME)
@@ -216,6 +218,25 @@ export function registerPrefsHandlers(): void {
     }
   })
 
+  ipcMain.handle('prefs:load-gemstone-folders', async (): Promise<GemstoneFolderPrefs> => {
+    try {
+      const stored = JSON.parse(await readFile(join(app.getPath('userData'), GEMSTONE_FOLDERS_FILENAME), 'utf-8')) as Partial<GemstoneFolderPrefs>
+      const [inputOk, outputOk, metadataOk] = await Promise.all([
+        stored.inputDir ? exists(stored.inputDir) : Promise.resolve(false),
+        stored.outputDir ? exists(stored.outputDir) : Promise.resolve(false),
+        stored.metadataFilePath ? exists(stored.metadataFilePath) : Promise.resolve(false),
+      ])
+      return { inputDir: inputOk ? stored.inputDir! : null, outputDir: outputOk ? stored.outputDir! : null, metadataFilePath: metadataOk ? stored.metadataFilePath! : null }
+    } catch (err) {
+      logReadError(GEMSTONE_FOLDERS_FILENAME, err)
+      return { inputDir: null, outputDir: null, metadataFilePath: null }
+    }
+  })
+  ipcMain.handle('prefs:save-gemstone-folders', async (_event, payload: GemstoneFolderPrefs): Promise<void> => {
+    try { await atomicWriteJson(join(app.getPath('userData'), GEMSTONE_FOLDERS_FILENAME), payload) }
+    catch (err) { logWriteError(GEMSTONE_FOLDERS_FILENAME, err) }
+  })
+
   // ── Watch AI boundary-detection endpoint override (Phase 14B) ──────────────
   ipcMain.handle('prefs:load-boundary-endpoint', async (): Promise<string | null> => loadBoundaryEndpoint())
   ipcMain.handle('prefs:save-boundary-endpoint', async (_event, payload: string | null): Promise<void> =>
@@ -227,7 +248,7 @@ export function registerPrefsHandlers(): void {
     try {
       const raw = await readFile(join(app.getPath('userData'), 'product-type.json'), 'utf-8')
       const v = JSON.parse(raw)
-      if (v === 'watch' || v === 'bracelet' || v === 'ring' || v === 'generic') return v as ProductType
+      if (v === 'watch' || v === 'bracelet' || v === 'ring' || v === 'gemstone' || v === 'generic') return v as ProductType
       return null
     } catch (err) {
       logReadError('product-type.json', err)

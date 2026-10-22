@@ -30,9 +30,9 @@ The process always exits on its own; Electron never sends a signal for
 normal user cancellation.
 
 Initialization visibility:
-Before the first checkpoint can run, two one-time model loads happen:
-BiRefNet (always, eagerly, before the per-image loop) and SAM 2 (lazily,
-inside the first image's "sam" stage — see services/sam_segmenter.py).
+Before the first checkpoint can run, models required by the selected
+operation are loaded. BiRefNet is skipped for upscale-only runs; SAM 2 is
+lazy inside the first image's "sam" stage (see services/sam_segmenter.py).
 Both are announced via {"type":"initializing","stage":"loading_birefnet"}
 and {"type":"initializing","stage":"loading_sam2"} purely so the renderer
 can tell the user these spans cannot be interrupted. Neither emit adds,
@@ -44,6 +44,7 @@ import argparse
 import atexit
 import contextlib
 from datetime import datetime
+import os
 import sys
 import threading
 import time
@@ -376,7 +377,7 @@ def main() -> int:
     # ── Profiling output file ─────────────────────────────────────────────────
     # Written in line-buffered mode so every section is visible on disk
     # progressively — useful when reading the file while a long batch runs.
-    _profile_dir = _HERE / "profiling"
+    _profile_dir = Path(os.environ.get("WPA_UBG_PROFILE_DIR", str(_HERE / "profiling"))).expanduser().resolve()
     _profile_dir.mkdir(exist_ok=True)
     _prune_old_profiling_reports(_profile_dir)
     _ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -413,36 +414,39 @@ def main() -> int:
         else _HERE / "stage0" / "BiRefNet"
     )
 
-    # ── Load models ───────────────────────────────────────────────────────────
-    # No cancellation checkpoint exists here — this is the one genuinely
-    # uninterruptible span in the pipeline (see "Initialization visibility"
-    # above). The stage label is for renderer visibility only.
-    emit({"type": "initializing", "stage": "loading_birefnet"})
+    # ── Load models required by this operation ───────────────────────────────
+    # Upscale-only batches do not require BiRefNet weights. Avoid loading
+    # BiRefNet (or failing due to its absence) when background removal was
+    # explicitly skipped. This is also important for a minimally provisioned
+    # service that only accepts the selected operation's required models.
+    remover = None
     _birefnet_rss_before = _rss_mb()
-    _birefnet_t0 = time.perf_counter()
+    _birefnet_rss_after = _birefnet_rss_before
+    if not args.skip_background_removal:
+        emit({"type": "initializing", "stage": "loading_birefnet"})
+        _birefnet_t0 = time.perf_counter()
+        try:
+            with _quiet():
+                remover = BackgroundRemover(model_root=birefnet_root, analysis_longest_side=args.analysis_longest_side)
+        except FileNotFoundError as exc:
+            emit({"type": "fatal", "error": str(exc)})
+            return 1
+        except Exception as exc:
+            emit({"type": "fatal", "error": f"Failed to load BiRefNet: {exc}"})
+            return 1
 
-    try:
-        with _quiet():
-            remover = BackgroundRemover(model_root=birefnet_root, analysis_longest_side=args.analysis_longest_side)
-    except FileNotFoundError as exc:
-        emit({"type": "fatal", "error": str(exc)})
-        return 1
-    except Exception as exc:
-        emit({"type": "fatal", "error": f"Failed to load BiRefNet: {exc}"})
-        return 1
-
-    _birefnet_load_ms = int((time.perf_counter() - _birefnet_t0) * 1000)
-    _birefnet_rss_after = _rss_mb()
-    _plog(
-        f"\n[PROFILE] BiRefNet init"
-        f"\n  model_root : {birefnet_root}"
-        f"\n  device     : {remover.device}"
-        f"\n  input_res  : 1024×1024 (fixed resize in background_remover._preprocess)"
-        f"\n  load_ms    : {_birefnet_load_ms:,}"
-        f"\n  rss_before : {_birefnet_rss_before:.1f} MB"
-        f"\n  rss_after  : {_birefnet_rss_after:.1f} MB"
-        f"\n  rss_delta  : +{_birefnet_rss_after - _birefnet_rss_before:.1f} MB"
-    )
+        _birefnet_load_ms = int((time.perf_counter() - _birefnet_t0) * 1000)
+        _birefnet_rss_after = _rss_mb()
+        _plog(
+            f"\n[PROFILE] BiRefNet init"
+            f"\n  model_root : {birefnet_root}"
+            f"\n  device     : {remover.device}"
+            f"\n  input_res  : 1024×1024 (fixed resize in background_remover._preprocess)"
+            f"\n  load_ms    : {_birefnet_load_ms:,}"
+            f"\n  rss_before : {_birefnet_rss_before:.1f} MB"
+            f"\n  rss_after  : {_birefnet_rss_after:.1f} MB"
+            f"\n  rss_delta  : +{_birefnet_rss_after - _birefnet_rss_before:.1f} MB"
+        )
 
     # ── Announce batch ────────────────────────────────────────────────────────
     total = len(images)
@@ -565,6 +569,7 @@ def main() -> int:
                 rss["before_birefnet"] = _rss_mb()
                 with _stage(index, total, input_path.name, "birefnet", timings):
                     with _quiet():
+                        assert remover is not None
                         rgba = remover.remove_background(
                             upscaled_path,
                             mask_blur=args.mask_blur,

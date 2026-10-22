@@ -74,8 +74,11 @@ interface JobState {
   cancelRequested: boolean
   succeeded: number
   failed: number
+  needsFixing: number
   totalDurationMs: number
   fatalError: string | null
+  fatalErrorCode: string | null
+  fatalTechnicalMessage: string | null
   allImages: string[]
   imageResults: Map<string, Omit<StageImageRecord, 'name'>>
   watchdogTimer: ReturnType<typeof setTimeout> | null
@@ -112,12 +115,15 @@ export interface DonePayload {
   exitCode: number | null
   succeeded: number
   failed: number
+  needsFixing?: number
   totalDurationMs: number
   cancelledByUser: boolean
   spawnError?: string
   // Additive (automation engine) — see PreprocessDonePayload in types/ipc.ts.
   failureKind?: 'spawn' | 'timeout'
   fatalError?: string
+  errorCode?: string
+  technicalMessage?: string
 }
 
 export interface RunnerConfig<TPayload extends BasePayload> {
@@ -289,8 +295,11 @@ export function createSubprocessRunner<TPayload extends BasePayload>(
         cancelRequested: false,
         succeeded: 0,
         failed: 0,
+        needsFixing: 0,
         totalDurationMs: 0,
         fatalError: null,
+        fatalErrorCode: null,
+        fatalTechnicalMessage: null,
         allImages: [],
         imageResults: new Map(),
         watchdogTimer: null,
@@ -327,6 +336,10 @@ export function createSubprocessRunner<TPayload extends BasePayload>(
           return
         }
         applyNdjsonEvent(job, event, config.mapCompleteEvent)
+        if (event['type'] === 'fatal') {
+          if (typeof event['code'] === 'string') job.fatalErrorCode = event['code']
+          if (typeof event['technical_message'] === 'string') job.fatalTechnicalMessage = event['technical_message']
+        }
         // Phase 11.5D — persist progress as it happens, not only at process
         // close, so a crash or force-quit loses at most the one image in
         // flight rather than the whole run's progress. Only complete/error
@@ -403,9 +416,12 @@ export function createSubprocessRunner<TPayload extends BasePayload>(
           exitCode: code,
           succeeded: job.succeeded,
           failed: job.failed,
+          needsFixing: job.needsFixing,
           totalDurationMs: job.totalDurationMs,
           cancelledByUser,
           ...(job.fatalError ? { fatalError: job.fatalError } : {}),
+          ...(job.fatalErrorCode ? { errorCode: job.fatalErrorCode } : {}),
+          ...(job.fatalTechnicalMessage ? { technicalMessage: job.fatalTechnicalMessage } : {}),
         }
         notifyAllWindows(config.doneChannel, donePayload)
 

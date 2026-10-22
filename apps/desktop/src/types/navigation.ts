@@ -37,4 +37,9 @@ export type AppView =
 // Which product the shared Editing setup screen is currently configuring.
 // Sidebar shortcuts (Watches/Rings/Bracelets/Earrings) each preselect one;
 // Home's generic "Editing" entry leaves it at the screen's own default.
-export type EditingProduct = 'watch' | 'ring' | 'bracelet' | 'earring'
+export type EditingProduct = 'watch' | 'ring' | 'bracelet' | 'earring' | 'gemstone'
+
+// Where Preprocessing's "Continue to Editing" hand-off can send images. Gemstone
+// is an Editing product choice but has no Legacy Editing pipeline to hand off
+// to, so it is deliberately not a destination.
+export type HandoffDestination = Exclude<EditingProduct, 'gemstone'>

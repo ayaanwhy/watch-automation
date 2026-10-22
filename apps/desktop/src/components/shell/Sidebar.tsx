@@ -2,7 +2,7 @@ import { LayoutDashboard, Layers, Settings as SettingsIcon, FlaskConical, Slider
 import type { ReactNode } from 'react'
 import type { AppView, EditingProduct } from '../../types/navigation'
 import type { BatchDetailRecord } from '../../types/batch'
-import { RingGlyph, BraceletGlyph, EarringGlyph, NecklaceGlyph, WatchGlyph, type IconComponent } from '../icons/ProductGlyphs'
+import { RingGlyph, BraceletGlyph, EarringGlyph, GemstoneGlyph, NecklaceGlyph, WatchGlyph, type IconComponent } from '../icons/ProductGlyphs'
 import { NowRunningTile } from './NowRunningTile'
 import styles from './Sidebar.module.css'
 
@@ -24,12 +24,12 @@ interface SidebarProps {
   onOpenBatch: (id: string) => void
 }
 
-// Category placeholders under "Editing" — roadmap destinations. Watches,
-// Rings, Bracelets, and Earrings are wired to the shared Editing setup
-// screen (Phase 10D, Earrings added in Phase 12C), each preselecting its own
-// product; the rest are intentionally visible but disabled, per the product
-// vocabulary of future editing categories (distinct from the Python
-// preprocessing plugin vocabulary of the same names).
+// Category placeholders under "Editing" — roadmap destinations. Rings,
+// Bracelets, Earrings, Gemstones, and Watches are wired to the shared
+// Editing setup screen, each preselecting its own product; the rest are
+// intentionally visible but disabled, per the product vocabulary of future
+// editing categories (distinct from the Python preprocessing plugin
+// vocabulary of the same names).
 interface EditingCategory {
   label: string
   product: EditingProduct | null // null = disabled placeholder, not yet navigable
@@ -40,6 +40,7 @@ const EDITING_CATEGORIES: EditingCategory[] = [
   { label: 'Rings', product: 'ring', glyph: RingGlyph },
   { label: 'Bracelets', product: 'bracelet', glyph: BraceletGlyph },
   { label: 'Earrings', product: 'earring', glyph: EarringGlyph },
+  { label: 'Gemstones', product: 'gemstone', glyph: GemstoneGlyph },
   { label: 'Necklaces', product: null, glyph: NecklaceGlyph },
   { label: 'Watches', product: 'watch', glyph: WatchGlyph },
 ]

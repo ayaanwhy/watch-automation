@@ -29,6 +29,9 @@ import type { SingleFlightQueue } from '../services/singleFlightQueue'
 import type { SandboxProductType } from '../../src/sandbox/types/sandboxProduct'
 import type { SandboxPreprocessingConfig, SandboxPreprocessOperationChoice } from '../../src/sandbox/types/sandboxUniversalConfig'
 import type { PreprocessOperation, PreprocessDonePayload } from '../../src/types/ipc'
+import { runRemotePreprocessing } from './remotePreprocessingClient'
+import { DEFAULT_PREPROCESSING_PRESET } from '../../src/constants/preprocessingPresets'
+import { getPresetDefinition } from '../services/preprocessingPresetDefinitions'
 
 const SUPPORTED_EXTENSIONS = new Set(['.png', '.webp'])
 
@@ -173,6 +176,64 @@ export async function runSandboxPreprocessingForProduct(params: {
       )
     }
   } else {
+    const backend = process.env.WPA_SANDBOX_PREPROCESSING_BACKEND ?? 'local'
+    if (backend !== 'local' && backend !== 'remote') {
+      return fail(makeAutomationError('CONFIGURATION_INVALID', { productType, technicalMessage: 'WPA_SANDBOX_PREPROCESSING_BACKEND must be local or remote.' }), preprocessedDir)
+    }
+    if (backend === 'remote') {
+      const baseUrl = process.env.WPA_PREPROCESSING_SERVICE_URL?.trim()
+      const token = process.env.WPA_PREPROCESSING_SERVICE_TOKEN
+      if (!baseUrl || !token) {
+        return fail(makeAutomationError('PREPROCESSING_START_FAILED', { productType, technicalMessage: 'Remote preprocessing requires WPA_PREPROCESSING_SERVICE_URL and WPA_PREPROCESSING_SERVICE_TOKEN.' }), preprocessedDir)
+      }
+      const { version: _presetVersion, ...runnerOptions } = getPresetDefinition(DEFAULT_PREPROCESSING_PRESET)
+      const result = await runRemotePreprocessing({ baseUrl, token }, {
+        sourceDir,
+        outputDir: preprocessedDir,
+        productType,
+        batchId,
+        config,
+        runnerOptions,
+        reporter,
+        registerCancel: params.cancelHooks ? cancel => params.cancelHooks!.register(cancel) : undefined,
+      })
+      const imageFailures = result.imageFailures.map(item => {
+        const sku = reporter?.skuForFile(item.file) ?? undefined
+        const planStage = item.stage === 'upscale' || (item.stage == null && config.operation === 'upscale') ? 'upscale' : 'background_removal'
+        const failure = makeAutomationError(planStage === 'upscale' ? 'UPSCALE_FAILED' : 'BACKGROUND_REMOVAL_FAILED', {
+          productType,
+          sku,
+          technicalMessage: item.error,
+          cause: item.code,
+        })
+        return { file: item.file, failure }
+      })
+      if (!result.ok) {
+        return {
+          ...fail(makeAutomationError(result.failureCode ?? 'PREPROCESSING_FAILED', { productType, technicalMessage: result.error ?? 'Remote preprocessing did not complete successfully.' }), preprocessedDir),
+          imageFailures,
+        }
+      }
+      // Partial remote batches continue using validated successful outputs;
+      // failed images remain excluded and visible in per-image Sandbox state.
+      if (config.trim || config.rotate !== 0 || config.resizeToHeight !== null) {
+        const finalDir = sandboxEditingInputDir(runId, productType)
+        const applied = await applyTrimRotateResize(preprocessedDir, finalDir, config, (file, stageId, status) => {
+          const sku = reporter?.skuForFile(file)
+          if (sku) reporter!.stage(sku, stageId, status)
+        })
+        const postFailures = applied.failures.map(f => {
+          const code = POST_STEP_CODES[f.stageId as keyof typeof POST_STEP_CODES] ?? 'PREPROCESSING_FAILED'
+          const sku = reporter?.skuForFile(f.file) ?? undefined
+          const failure = makeAutomationError(code, { productType, sku, technicalMessage: f.error instanceof Error ? f.error.message : String(f.error) })
+          if (sku) reporter!.fail(sku, failure, f.stageId)
+          return { file: f.file, failure }
+        })
+        if (!applied.ok) return { ...fail(postFailures[0]?.failure ?? makeAutomationError('PREPROCESSING_INVALID_OUTPUT', { productType }), finalDir), imageFailures: [...imageFailures, ...postFailures] }
+        return { ok: true, outputDir: finalDir, imageFailures: [...imageFailures, ...postFailures] }
+      }
+      return { ok: true, outputDir: preprocessedDir, imageFailures }
+    }
     // Preprocessing's underlying runner is one shared singleton
     // (electron/ipc/preprocessHandlers.ts) — only one job can be in flight
     // at a time, app-wide. When a SandboxRun has more than one product

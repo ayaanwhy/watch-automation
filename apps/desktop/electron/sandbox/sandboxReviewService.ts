@@ -67,10 +67,9 @@ async function fileExists(path: string): Promise<boolean> {
 // false success, matching every other artifact-selection rule in this
 // file).
 // Gemstone is the one product whose final artifact has a different name from
-// its editing artifact: editing saves the trimmed `SKU;compare.png`;
-// resizeGems writes the final `SKU;frontImage.png` beside an unchanged
-// compare. So a Gemstone's final output maps ;compare -> ;frontImage (its
-// compare asset stays the compare — the before/reference artifact).
+// its compare artifact: Editing independently generates `SKU;compare.png`
+// and `SKU;frontImage.png` from the corrected pool. Final output maps
+// ;compare -> ;frontImage; the compare remains the before/reference artifact.
 export function finalArtifactName(productType: string, editingBasename: string): string {
   return productType === 'gemstone' ? editingBasename.replace(/;compare(\.[^.]+)$/, ';frontImage$1') : editingBasename
 }

@@ -9,14 +9,17 @@ import Home from './screens/Home'
 import BatchDetails from './screens/BatchDetails'
 import { RingBraceletRunWorkspace } from './components/ringBracelet/RingBraceletRunWorkspace'
 import { EarringRunWorkspace } from './components/earring/EarringRunWorkspace'
+import { GemstoneRunWorkspace } from './components/gemstone/GemstoneRunWorkspace'
 import HoopBoundaryEditor from './screens/HoopBoundaryEditor'
 import { AppShell } from './components/shell/AppShell'
 import { PreprocessingJobProvider } from './context/PreprocessingJobContext'
 import { RingBraceletJobProvider } from './context/RingBraceletJobContext'
 import { EarringJobProvider } from './context/EarringJobContext'
+import { GemstoneJobProvider } from './context/GemstoneJobContext'
 import { PreprocessingBatchSync } from './components/batch/PreprocessingBatchSync'
 import { RingBraceletBatchSync } from './components/batch/RingBraceletBatchSync'
 import { EarringBatchSync } from './components/batch/EarringBatchSync'
+import { GemstoneBatchSync } from './components/batch/GemstoneBatchSync'
 import { findStageStatus } from './components/batch/batchDisplay'
 import { useConfirmDialog } from './components/ui/useConfirmDialog'
 import { ToastProvider } from './components/ui/ToastHost'
@@ -201,7 +204,7 @@ export default function App() {
     if (detail.status === 'in_progress' && detail.currentStage === 'editing') {
       const editingStage = detail.stages.find(s => s.type === 'editing')
       const product = editingStage?.config.product
-      setEditingProduct(product === 'bracelet' ? 'bracelet' : product === 'earring' ? 'earring' : 'ring')
+      setEditingProduct(product === 'bracelet' ? 'bracelet' : product === 'earring' ? 'earring' : product === 'gemstone' ? 'gemstone' : 'ring')
       setPendingBatch(null)
       setPendingEditingTitle('')
       setEditingBatch(detail)
@@ -334,6 +337,13 @@ export default function App() {
     return id
   }
 
+  async function handleCreateGemstoneBatch(sourceDir: string, title: string): Promise<string> {
+    const id = await createBatch(['editing'], sourceDir, title)
+    const detail = await window.api.invoke('batch-registry:get', { id })
+    setEditingBatch(detail)
+    return id
+  }
+
   // Hoop Manual boundary placement (Phase 12E) — EditingSetup's EarringFields
   // already persisted status:'configuring' onto the editing stage (via
   // batch-registry:update-stage) before calling this; adopting that same
@@ -348,7 +358,7 @@ export default function App() {
   // (Phase 10D, extended in 12C) — returns to the shared Editing setup screen
   // with the same product preselected, so "Run Another Batch" from a
   // completed Ring batch doesn't dump the user back on Watch.
-  function handleRunAnotherEditing(product: 'ring' | 'bracelet' | 'earring') {
+  function handleRunAnotherEditing(product: 'ring' | 'bracelet' | 'earring' | 'gemstone') {
     setEditingBatch(null)
     setEditingProduct(product)
     setPendingEditingTitle('')
@@ -649,6 +659,7 @@ export default function App() {
           handoffFolder={handoffFolder}
           onCreateRingBraceletBatch={handleCreateRingBraceletBatch}
           onCreateEarringBatch={handleCreateEarringBatch}
+          onCreateGemstoneBatch={handleCreateGemstoneBatch}
           onEnterHoopBoundaryEditor={handleEnterHoopBoundaryEditor}
           mode={pendingMode}
           onModeChange={setPendingMode}
@@ -656,7 +667,7 @@ export default function App() {
       )
     }
 
-    // editingProduct is 'ring', 'bracelet', or 'earring'
+    // Product-specific editing workflows share the editing Batch stage.
     const editingStageStatus = findStageStatus(editingBatch, 'editing')
     if (editingStageStatus === 'completed' || editingStageStatus === 'failed' || editingStageStatus === 'cancelled') {
       return (
@@ -672,7 +683,9 @@ export default function App() {
       const stage = editingBatch?.stages.find(s => s.type === 'editing')
       return editingProduct === 'earring'
         ? <EarringRunWorkspace inputDir={stage?.inputDir || ''} />
-        : <RingBraceletRunWorkspace inputDir={stage?.inputDir || ''} />
+        : editingProduct === 'gemstone'
+          ? <GemstoneRunWorkspace inputDir={stage?.inputDir || ''} />
+          : <RingBraceletRunWorkspace inputDir={stage?.inputDir || ''} />
     }
     // Hoop Manual boundary placement (Phase 12E) — 'configuring' only ever
     // appears for Earring (Ring & Bracelet has no equivalent step), reached
@@ -690,6 +703,7 @@ export default function App() {
         handoffFolder={handoffFolder}
         onCreateRingBraceletBatch={handleCreateRingBraceletBatch}
         onCreateEarringBatch={handleCreateEarringBatch}
+        onCreateGemstoneBatch={handleCreateGemstoneBatch}
         onEnterHoopBoundaryEditor={handleEnterHoopBoundaryEditor}
         mode={pendingMode}
         onModeChange={setPendingMode}
@@ -721,10 +735,12 @@ export default function App() {
       <PreprocessingJobProvider>
         <RingBraceletJobProvider>
           <EarringJobProvider>
+            <GemstoneJobProvider>
             <SandboxWorkflowProvider>
               <PreprocessingBatchSync onBatchUpdated={setPreprocessBatch} />
               <RingBraceletBatchSync onBatchUpdated={setEditingBatch} />
               <EarringBatchSync onBatchUpdated={setEditingBatch} />
+              <GemstoneBatchSync onBatchUpdated={setEditingBatch} />
               <JobCompletionToasts preprocessBatch={preprocessBatch} editingBatch={editingBatch} onOpenBatch={handleOpenBatch} />
               <AppearanceEffects />
               <AppShell
@@ -741,6 +757,7 @@ export default function App() {
               <CommandPalette onNavigate={navigate} onOpenBatch={handleOpenBatch} />
               {confirmDialog}
             </SandboxWorkflowProvider>
+            </GemstoneJobProvider>
           </EarringJobProvider>
         </RingBraceletJobProvider>
       </PreprocessingJobProvider>

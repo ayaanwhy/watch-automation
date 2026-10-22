@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { LayoutDashboard, Layers, Settings as SettingsIcon, Search, SearchX, Clock } from 'lucide-react'
-import { RingGlyph, BraceletGlyph, EarringGlyph, WatchGlyph, type IconComponent } from '../icons/ProductGlyphs'
+import { RingGlyph, BraceletGlyph, EarringGlyph, GemstoneGlyph, WatchGlyph, type IconComponent } from '../icons/ProductGlyphs'
 import type { AppView, EditingProduct } from '../../types/navigation'
 import type { BatchSummaryRecord } from '../../types/batch'
 import styles from './CommandPalette.module.css'
@@ -78,6 +78,7 @@ export function CommandPalette({ onNavigate, onOpenBatch }: CommandPaletteProps)
       { id: 'nav-ring', label: 'Editing — Rings', icon: RingGlyph, run: () => onNavigate('editing', 'ring') },
       { id: 'nav-bracelet', label: 'Editing — Bracelets', icon: BraceletGlyph, run: () => onNavigate('editing', 'bracelet') },
       { id: 'nav-earring', label: 'Editing — Earrings', icon: EarringGlyph, run: () => onNavigate('editing', 'earring') },
+      { id: 'nav-gemstone', label: 'Editing — Gemstones', icon: GemstoneGlyph, run: () => onNavigate('editing', 'gemstone') },
       { id: 'nav-watch', label: 'Editing — Watches', icon: WatchGlyph, run: () => onNavigate('editing', 'watch') },
       { id: 'nav-settings', label: 'Settings', icon: SettingsIcon, run: () => onNavigate('settings') },
     ],

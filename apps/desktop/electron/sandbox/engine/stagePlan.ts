@@ -9,10 +9,10 @@ import type { SandboxProductType } from '../../../src/sandbox/types/sandboxProdu
 import type { SandboxPreprocessingConfig, SandboxUniversalConfig } from '../../../src/sandbox/types/sandboxUniversalConfig'
 
 // Every product runs the universal preprocessing configuration as given.
-// (Gemstone's trim-to-edges is NOT a preprocessing step: it is the Gemstone
-// EDITING stage, which trims the background-removed image and saves it as the
-// canonical `SKU;compare.png` — see runSandboxGemstoneEditing.) Kept as the
-// one place a product could get a preprocessing override.
+// Gemstone's initial trim, tilt correction and post-correction trim belong to
+// its Editing stage, which produces the corrected pool and independent image
+// branches — see runSandboxGemstoneEditing. Kept as the one place a product
+// could get a preprocessing override.
 export function preprocessingConfigFor(_productType: SandboxProductType, config: SandboxPreprocessingConfig): SandboxPreprocessingConfig {
   return config
 }
@@ -24,7 +24,7 @@ export const EDITING_STAGE_LABELS: Record<SandboxProductType, string> = {
   ring: 'Ring Editing',
   bracelet: 'Bracelet Editing',
   earring: 'Earring Editing',
-  gemstone: 'Trim & Save Compare',
+  gemstone: 'Gemstone Editing',
   necklace: 'Editing',
 }
 
@@ -45,7 +45,15 @@ export function planItemStages(productType: SandboxProductType, universal: Sandb
   // Rings segment (front vs. hidden rear band) with the PixelForge-derived
   // model before the rest of Ring Editing; Bracelets keep their single CV step.
   if (productType === 'ring') add(RING_SEGMENTATION_STAGE_ID, 'Ring Segmentation', 'editing')
-  add('editing', EDITING_STAGE_LABELS[productType], 'editing')
+  if (productType === 'gemstone') {
+    add('initial_trim', 'Initial Trim', 'editing')
+    add('tilt_correction', 'Tilt Correction', 'editing')
+    add('post_correction_trim', 'Post-Correction Trim', 'editing')
+    add('compare_generation', 'Compare Generation', 'editing')
+    add('front_image_generation', 'Front Image Generation', 'editing')
+  } else {
+    add('editing', EDITING_STAGE_LABELS[productType], 'editing')
+  }
 
   for (const script of resolveSelectedScripts(productType, universal.postProcessingByProduct[productType] ?? {})) {
     add(`pp:${script.id}`, script.id, 'post_processing', true)

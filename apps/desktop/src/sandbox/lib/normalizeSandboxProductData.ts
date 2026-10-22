@@ -96,6 +96,8 @@ export function normalizeSandboxProductItem(raw: SandboxTemporaryBatchImage): Sa
     imagePath: raw.imagePath && raw.imagePath.trim() !== '' ? raw.imagePath : null,
     availability: SANDBOX_PRODUCT_AVAILABILITY[raw.productType] ?? UNKNOWN_PRODUCT_TYPE_AVAILABILITY,
     measurement: normalizeMeasurement(raw),
+    ...(raw.productType === 'gemstone' && typeof raw.stockCode === 'string' && raw.stockCode.trim() ? { stockCode: raw.stockCode.trim() } : {}),
+    ...(raw.productType === 'gemstone' && typeof raw.stockItemId === 'string' && raw.stockItemId.trim() ? { stockItemId: raw.stockItemId.trim() } : {}),
   }
 }
 

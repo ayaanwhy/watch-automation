@@ -10,6 +10,7 @@ import { registerBatchRegistryHandlers } from './ipc/batchRegistryHandlers'
 import { registerRingBraceletHandlers } from './ipc/ringBraceletHandlers'
 import { registerMetadataHandlers } from './ipc/metadataHandlers'
 import { registerEarringHandlers } from './ipc/earringHandlers'
+import { registerGemstoneHandlers } from './ipc/gemstoneHandlers'
 import { registerShadowPreviewHandlers } from './ipc/shadowPreviewHandlers'
 import { registerThumbnailHandlers } from './ipc/thumbnailHandlers'
 import { registerBoundaryHandlers } from './ipc/boundaryHandlers'
@@ -86,6 +87,7 @@ app.whenReady().then(async () => {
   registerRingBraceletHandlers()
   registerMetadataHandlers()
   registerEarringHandlers()
+  registerGemstoneHandlers()
   registerShadowPreviewHandlers()
   registerThumbnailHandlers()
   registerBoundaryHandlers()

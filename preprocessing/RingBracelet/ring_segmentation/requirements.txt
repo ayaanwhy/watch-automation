@@ -6,3 +6,6 @@
 onnxruntime>=1.17
 numpy>=1.26
 opencv-python-headless>=4.8
+# wandb 0.16.x, pulled in through timm/BiRefNet, is incompatible with protobuf 5+;
+# 4.25.8 is also required by the current PixelForge/onnxruntime environment.
+protobuf>=4.25.8,<5

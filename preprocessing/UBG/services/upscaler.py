@@ -42,6 +42,9 @@ def _resolve_model_path(scale_factor: int, model_root: str | os.PathLike | None 
     candidates = []
     if model_root is not None:
         candidates.append(Path(model_root))
+    configured_root = os.environ.get("WPA_REALESRGAN_MODEL_DIR")
+    if configured_root:
+        candidates.append(Path(configured_root).expanduser())
     candidates.extend([
         base_dir / "models",               # preprocessing/UBG/models/
         base_dir.parent.parent / "models", # <project-root>/models/  (shared location)

@@ -7,7 +7,6 @@
 // actual processing algorithm is reimplemented anywhere in this file.
 import { engineTempDir } from './engine/runtime'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
-import sharp from 'sharp'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { localProcessingBackend } from './processingBackend'
@@ -16,7 +15,7 @@ import { writeShadowProfileSidecar } from '../services/shadowProfileDefinitions'
 import { observeJobEvents, waitForJobDone } from './waitForJobDone'
 import { failureFromRunnerDone, ringSegmentationFailure } from './engine/failures'
 import { RING_SEGMENTATION_STAGE_ID } from './engine/stagePlan'
-import { safeSegment, assertWithinDir } from './sandboxWorkspace'
+import { safeSegment } from './sandboxWorkspace'
 import { getDetectionFailureInfo } from '../services/boundaryDetection'
 import { makeAutomationError, summarizeAutomationError, type AutomationError, type AutomationErrorCode } from '../../src/sandbox/types/automationError'
 import type { CancelHooks, ProductReporter } from './engine/progress'
@@ -30,7 +29,7 @@ import type { SandboxRunItemState } from '../../src/sandbox/types/sandboxRun'
 import type { SandboxProductType } from '../../src/sandbox/types/sandboxProduct'
 import type { RingBraceletDonePayload, EarringDonePayload } from '../../src/types/ipc'
 import type { StageImageRecord } from '../../src/types/batch'
-import { computeAlphaBoundingBox } from '../services/workflowPreparation'
+import { startGemstoneJob, gemstoneRunner } from '../ipc/gemstoneHandlers'
 import { detectBoundaries } from '../services/boundaryDetection'
 import { loadBoundaryEndpoint } from '../services/boundaryEndpointPrefs'
 import { runProcessWatch } from '../ipc/processHandlers'
@@ -370,68 +369,107 @@ function watchDetectionFailure(sku: string, detection: Awaited<ReturnType<typeof
   }
 }
 
-// Gemstone's Editing stage. Receives the background-removed preprocessing
-// output, trims each image to its alpha/content edges, and saves that exact
-// trimmed result as the canonical `SKU;compare.png` (the same `;compare` tag
-// Ring/Bracelet/Earring already use). The compare is the before/reference
-// artifact: it is never modified after this point — resizeGems reads it and
-// writes the separate `SKU;frontImage.png`. Recorded on the underlying Legacy
-// Batch's editing stage like every other product (outputPath = the compare,
-// assets.compare = the compare), so Final Review reads Gemstone through the
-// same path. No visual editor is invented.
+// Gemstone's Editing stage calls the same checkpointable headless processor
+// used by Legacy. Both compare and frontImage branch independently from the
+// corrected image pool; their orientation behavior is intentionally distinct.
+// Their artifacts and stage progress are persisted on the existing editing
+// stage, and Sandbox Final Review maps compare -> final frontImage.
 export async function runSandboxGemstoneEditing(params: {
+  runId: string
   inputDir: string
   outputDir: string
   batchId: string
   items: SandboxNormalizedProductItem[]
   reporter?: ProductReporter
+  cancelHooks?: CancelHooks
+  resumeFromStage?: string
 }): Promise<SandboxEditingStepResult> {
-  const { reporter } = params
-  await mkdir(params.outputDir, { recursive: true })
-  const imageRecords: StageImageRecord[] = []
-  const completedSkus: string[] = []
-  const files = await readdir(params.inputDir).catch(() => [] as string[])
-
-  for (const item of params.items) {
-    const stem = safeSegment(item.sku)
-    const source = files.find(f => !f.startsWith('.') && f.slice(0, f.lastIndexOf('.') > 0 ? f.lastIndexOf('.') : undefined) === stem)
-    reporter?.stage(item.sku, 'editing', 'running')
-    if (!source) {
-      const failure = makeAutomationError('EDITING_OUTPUT_MISSING', { productType: 'gemstone', sku: item.sku, technicalMessage: 'No preprocessed image was found for this SKU.' })
-      reporter?.fail(item.sku, failure, 'editing')
-      imageRecords.push({ name: item.sku, status: 'failed', outputPath: null, error: summarizeAutomationError(failure), durationMs: null })
-      continue
-    }
-    const comparePath = join(params.outputDir, `${stem};compare.png`)
-    try {
-      assertWithinDir(params.outputDir, comparePath)
-      const started = Date.now()
-      const bbox = await computeAlphaBoundingBox(join(params.inputDir, source))
-      if (bbox === null) {
-        const failure = makeAutomationError('EDITING_TRIM_FAILED', { productType: 'gemstone', sku: item.sku, technicalMessage: 'The image has no non-transparent pixels.' })
-        reporter?.fail(item.sku, failure, 'editing')
-        imageRecords.push({ name: item.sku, status: 'failed', outputPath: null, error: summarizeAutomationError(failure), durationMs: null })
-        continue
+  const reporter = params.reporter
+  const completed = new Set<string>()
+  const skuFor = (file: unknown) => typeof file === 'string' ? reporter?.skuForFile(file) ?? null : null
+  const observer = observeJobEvents('gemstone:event', event => {
+    const sku = skuFor(event['image'])
+    if (!sku) return
+    if (event['type'] === 'progress' && typeof event['stage'] === 'string') {
+      const stage = event['stage']
+      if (event['status'] === 'start') reporter?.stage(sku, stage, 'running')
+      else reporter?.stagesDone(sku, [stage], 'editing')
+    } else if (event['type'] === 'complete') {
+      if (event['needs_fixing'] === true) {
+        reporter?.fail(sku, makeAutomationError('GEMSTONE_TILT_REVIEW', {
+          productType: 'gemstone', sku, stageDetail: 'tilt_correction',
+          technicalMessage: String(event['technical_message'] ?? event['review_reason'] ?? 'Tilt correction failed.'),
+        }), 'tilt_correction')
+      } else {
+        completed.add(sku)
+        reporter?.stagesDone(sku, ['initial_trim', 'tilt_correction', 'post_correction_trim', 'compare_generation', 'front_image_generation'], 'editing')
       }
-      await sharp(join(params.inputDir, source)).extract(bbox).png().toFile(comparePath)
-      completedSkus.push(item.sku)
-      reporter?.stagesDone(item.sku, ['editing'], 'editing')
-      imageRecords.push({ name: item.sku, status: 'completed', outputPath: comparePath, assets: { compare: comparePath }, error: null, durationMs: Date.now() - started })
-    } catch (err) {
-      const failure = makeAutomationError('EDITING_OUTPUT_INVALID', { productType: 'gemstone', sku: item.sku, technicalMessage: err instanceof Error ? err.message : String(err) })
-      reporter?.fail(item.sku, failure, 'editing')
-      imageRecords.push({ name: item.sku, status: 'failed', outputPath: null, error: summarizeAutomationError(failure), durationMs: null })
+    } else if (event['type'] === 'error') {
+      const stage = typeof event['stage'] === 'string' ? event['stage'] : 'editing'
+      const rawCode = event['code']
+      const code = rawCode === 'METADATA_ROW_MISSING' ? 'METADATA_ROW_MISSING'
+        : rawCode === 'MISSING_GEMSTONE_SHAPE' ? 'MISSING_GEMSTONE_SHAPE'
+          : rawCode === 'INVALID_GEMSTONE_DIMENSIONS' ? 'INVALID_GEMSTONE_DIMENSIONS'
+            : rawCode === 'EDITING_TRIM_FAILED' ? 'EDITING_TRIM_FAILED'
+              : rawCode === 'GEMSTONE_POST_TRIM_FAILED' ? 'GEMSTONE_POST_TRIM_FAILED'
+                : rawCode === 'GEMSTONE_COMPARE_FAILED' ? 'GEMSTONE_COMPARE_FAILED'
+                  : rawCode === 'GEMSTONE_FRONT_IMAGE_FAILED' ? 'GEMSTONE_FRONT_IMAGE_FAILED'
+                    : 'EDITING_RUNNER_FAILED'
+      reporter?.fail(sku, makeAutomationError(code, {
+        productType: 'gemstone', sku, stageDetail: stage,
+        technicalMessage: String(event['technical_message'] ?? event['error'] ?? ''),
+      }), stage)
     }
-  }
-
-  await updateStage(params.batchId, 'editing', {
-    images: imageRecords,
-    counts: countsFromImages(imageRecords, params.items.length),
   })
 
-  if (completedSkus.length === 0) {
-    const first = imageRecords.find(r => r.status === 'failed')
-    return editingFailure(makeAutomationError('EDITING_OUTPUT_MISSING', { productType: 'gemstone', technicalMessage: first?.error ?? 'No Gemstone image could be trimmed and saved as compare.' }))
+  const items = params.items.map(item => ({
+    // Materialized filenames are sanitized for workspace safety. Keep the
+    // original SKU separately so progress/state records still key to the
+    // normalized product identity.
+    sku: safeSegment(item.sku),
+    displaySku: item.sku,
+    widthMm: item.measurement.kind === 'gemstone' ? item.measurement.widthMm : null,
+    heightMm: item.measurement.kind === 'gemstone' ? item.measurement.heightMm : null,
+    shape: item.measurement.kind === 'gemstone' ? item.measurement.shape : null,
+    ...(item.stockCode ? { stockCode: item.stockCode } : {}),
+    ...(item.stockItemId ? { stockItemId: item.stockItemId } : {}),
+  }))
+  const start = await startGemstoneJob({
+    inputDir: params.inputDir,
+    outputDir: params.outputDir,
+    workspaceDir: join(params.outputDir, '.gemstone-workspace'),
+    resumeFromStage: params.resumeFromStage,
+    batchId: params.batchId,
+    items,
+  })
+  if (start.ok === false) {
+    observer.stop()
+    const code = /No suitable Python interpreter|Python interpreter not found/i.test(start.error) ? 'PYTHON_UNAVAILABLE' : 'EDITING_LAUNCH_FAILED'
+    return editingFailure(makeAutomationError(code, { productType: 'gemstone', technicalMessage: start.error }))
   }
-  return { ok: true, completedSkus }
+  if (!start.jobId) {
+    observer.stop()
+    return editingFailure(makeAutomationError('EDITING_LAUNCH_FAILED', { productType: 'gemstone', technicalMessage: 'Gemstone runner did not return a job id.' }))
+  }
+  observer.setJobId(start.jobId)
+  const unregister = params.cancelHooks?.register(() => void gemstoneRunner.cancel(start.jobId!))
+  try {
+    const done = await waitForJobDone<import('../../src/types/ipc').GemstoneDonePayload>('gemstone:done', start.jobId)
+    if (done.failureKind || done.fatalError || (done.failed === 0 && done.exitCode !== 0)) {
+      const detail = `${done.spawnError ?? ''} ${done.fatalError ?? ''} ${done.technicalMessage ?? ''}`
+      const dependencyMissing = /ModuleNotFoundError|No module named|ImportError/i.test(detail)
+      const failure = done.failureKind === 'spawn'
+        ? makeAutomationError('PYTHON_UNAVAILABLE', { productType: 'gemstone', technicalMessage: detail })
+        : done.errorCode === 'PYTHON_DEPENDENCY_MISSING'
+          ? makeAutomationError('PYTHON_DEPENDENCY_MISSING', { productType: 'gemstone', detail: detail.match(/No module named ['"]?([^'"\s]+)/i)?.[1] ?? 'Gemstone processing dependency', technicalMessage: detail })
+        : dependencyMissing
+          ? makeAutomationError('PYTHON_DEPENDENCY_MISSING', { productType: 'gemstone', detail: detail.match(/No module named ['"]?([^'"\s]+)/i)?.[1] ?? 'Gemstone processing dependency', technicalMessage: detail })
+          : failureFromRunnerDone(done, { stage: 'editing', productType: 'gemstone' })
+      return editingFailure(failure ?? makeAutomationError('EDITING_RUNNER_FAILED', { productType: 'gemstone', technicalMessage: detail }))
+    }
+  } finally {
+    unregister?.()
+    observer.stop()
+  }
+  return { ok: true, completedSkus: Array.from(completed) }
 }

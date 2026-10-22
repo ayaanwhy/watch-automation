@@ -1,6 +1,12 @@
 import os
+import sys
+from pathlib import Path
 import pandas as pd
 from PIL import Image
+
+# The desktop and Sandbox use this same headless processing function.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from postProcessing.resizeGems.runner import is_pear as shared_is_pear, process_one
 
 # =======================
 # CONFIG
@@ -45,7 +51,7 @@ sku_to_shape = dict(zip(df["SKU"], df["Shape"]))
 
 
 def is_pear(sku):
-    return "pear" in sku_to_shape.get(sku, "").lower()
+    return shared_is_pear(sku_to_shape.get(sku, ""))
 
 
 # =======================
@@ -157,53 +163,13 @@ for sku in matched:
     width_mm, height_mm = sku_to_mm[sku]
 
     with Image.open(img_path) as img:
-        orig_w, orig_h = img.size
+        source_size = img.size
 
-        # -----------------------------------------
-        # ROTATION — one of three methods per SKU:
-        #
-        # 1) PEAR (forced): Shape column contains "pear" -> always rotate
-        #    90° CW, no check. mm dims were already swapped in Step 2.
-        #
-        # 2) CONDITIONAL (existing check, non-pear only, gated by
-        #    ROTATION_ENABLED): rotate only if longer-side-in-px and
-        #    longer-side-in-mm disagree.
-        #
-        # 3) NORMAL: no rotation at all.
-        # -----------------------------------------
-        rotated = False
-        method = "normal"
+    method = process_one(img_path, out_path, float(width_mm), float(height_mm), sku_to_shape[sku], orientation_check=ROTATION_ENABLED)
+    with Image.open(out_path) as result:
+        new_w, new_h = result.size
 
-        if is_pear(sku):
-            img = img.rotate(-90, expand=True)  # -90 = 90° clockwise
-            orig_w, orig_h = img.size
-            rotated = True
-            method = "pear-forced"
-
-        elif ROTATION_ENABLED:
-            mm_longer_is_width = width_mm >= height_mm
-            px_longer_is_width = orig_w >= orig_h
-
-            if mm_longer_is_width != px_longer_is_width:
-                img = img.rotate(-90, expand=True)  # -90 = 90° clockwise
-                orig_w, orig_h = img.size
-                rotated = True
-                method = "conditional"
-
-        new_w = resize_plan[sku]
-        scale = new_w / orig_w
-        new_h = int(round(orig_h * scale))
-
-        resized = img.resize((new_w, new_h), Image.LANCZOS)
-        resized = resized.convert("RGBA")
-
-        canvas = Image.new("RGBA", (CANVAS_PX, new_h), (0, 0, 0, 0))
-        x_offset = (CANVAS_PX - new_w) // 2
-
-        canvas.paste(resized, (x_offset, 0), resized)
-        canvas.save(out_path)
-
-        rot_note = f" [rotated 90° CW — {method}]" if rotated else f" [{method}]"
-        print(f"{sku}: {orig_w}x{orig_h}{rot_note} → {CANVAS_PX}x{new_h}")
+    rot_note = f" [rotated 90° CW — {method}]" if method != "normal" else " [normal]"
+    print(f"{sku}: {source_size[0]}x{source_size[1]}{rot_note} → {new_w}x{new_h}")
 
 print("\ndone. centered. padded. spiritually aligned.")

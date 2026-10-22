@@ -49,6 +49,11 @@ export interface SandboxTemporaryBatchImage {
   // spreadsheet/product-metadata parsers — so it is an explicit required
   // input for Gemstone items and is never defaulted or inferred.
   shape?: string
+  // Optional identifiers consumed by the original tiltCorrection eligibility
+  // lookup. Their absence means the item cannot match that lookup and is
+  // therefore passed through without tilt correction.
+  stockCode?: string
+  stockItemId?: string
 }
 
 export interface SandboxTemporaryBatchDetail extends SandboxTemporaryBatchSummary {

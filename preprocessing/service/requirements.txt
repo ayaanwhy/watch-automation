@@ -1,0 +1,6 @@
+# Install with preprocessing/service/constraints-cu121.txt on the T4 image.
+# Reuse the working UBG dependency set instead of maintaining another copy.
+-r ../UBG/requirements.txt
+fastapi==0.115.12
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20

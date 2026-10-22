@@ -10,4 +10,9 @@ kornia
 realesrgan
 basicsr
 opencv-python
+openpyxl
+xlrd
 sam-2 @ git+https://github.com/facebookresearch/sam2.git
+# wandb 0.16.x, pulled in through timm/BiRefNet, is incompatible with protobuf 5+;
+# 4.25.8 is also required by the current PixelForge/onnxruntime environment.
+protobuf>=4.25.8,<5

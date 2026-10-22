@@ -46,17 +46,23 @@ describe('planItemStages — derived from the real configuration, never invented
     expect(planItemStages('ring', config).at(-1)?.id).toBe('pp:autoMCFF')
   })
 
-  it('Watch has AI Boundary Detection before processing; Gemstone edits by trimming to a `;compare` reference, then resizeGems', () => {
+  it('Watch has AI Boundary Detection before processing; Gemstone Editing exposes all five real substages before post-processing', () => {
     const watch = planItemStages('watch', createInitialUniversalConfig(batch(['watch'])))
     expect(stageIdsOfPhase(watch, 'editing')).toEqual(['ai_detection', 'editing'])
     expect(watch.filter(s => s.phase === 'post_processing').map(s => s.id)).toEqual(['pp:removeShadows', 'pp:compressorNew'])
 
     const config = createInitialUniversalConfig(batch(['gemstone']))
     expect(config.preprocessing.trim).toBe(false)
-    // Trim is now the Gemstone EDITING stage (it produces ;compare) — preprocessing config is passed through untouched.
+    // Gemstone stages are Editing substages; preprocessing config passes through untouched.
     expect(preprocessingConfigFor('gemstone', config.preprocessing)).toEqual(config.preprocessing)
     const gem = planItemStages('gemstone', config)
-    expect(gem.map(s => s.label)).toEqual(['Upscaling', 'Background Removal', 'Trim & Save Compare', 'resizeGems', 'compressorNew'])
+    expect(gem.map(s => s.label)).toEqual([
+      'Upscaling', 'Background Removal', 'Initial Trim', 'Tilt Correction',
+      'Post-Correction Trim', 'Compare Generation', 'Front Image Generation', 'compressorNew',
+    ])
+    expect(stageIdsOfPhase(gem, 'editing')).toEqual([
+      'initial_trim', 'tilt_correction', 'post_correction_trim', 'compare_generation', 'front_image_generation',
+    ])
   })
 })
 

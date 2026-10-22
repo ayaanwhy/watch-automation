@@ -16,6 +16,7 @@ export const EXIT_CANCELLED = 3
 export interface JobBookkeeping {
   succeeded: number
   failed: number
+  needsFixing?: number
   totalDurationMs: number
   fatalError: string | null
   allImages: string[]
@@ -35,6 +36,7 @@ export function applyNdjsonEvent(
   if (event['type'] === 'done') {
     job.succeeded = (event['succeeded'] as number) ?? 0
     job.failed = (event['failed'] as number) ?? 0
+    job.needsFixing = (event['needs_fixing'] as number) ?? 0
     job.totalDurationMs = (event['total_duration_ms'] as number) ?? 0
   }
   if (event['type'] === 'fatal') {
@@ -54,6 +56,9 @@ export function applyNdjsonEvent(
       outputPath: null,
       error: (event['error'] as string) ?? 'Unknown error',
       durationMs: null,
+      ...(typeof event['code'] === 'string' ? { errorCode: event['code'] } : {}),
+      ...(typeof event['stage'] === 'string' ? { failedStage: event['stage'] } : {}),
+      ...(typeof event['technical_message'] === 'string' ? { technicalMessage: event['technical_message'] } : {}),
     })
   }
 }

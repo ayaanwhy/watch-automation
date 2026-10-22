@@ -88,12 +88,12 @@ export function computeProductType(stages: StageRecord[], current: StageType | n
   if (stage.type === 'watch') return 'watch'
   if (stage.type === 'editing') {
     const product = stage.config['product']
-    return product === 'ring' || product === 'bracelet' || product === 'earring' ? product : null
+    return product === 'ring' || product === 'bracelet' || product === 'earring' || product === 'gemstone' ? product : null
   }
   if (stage.type === 'preprocessing') {
     const objectType = stage.config['objectType']
     return objectType === 'watch' || objectType === 'ring' || objectType === 'bracelet' ||
-      objectType === 'earring' || objectType === 'generic' ? objectType : null
+      objectType === 'earring' || objectType === 'gemstone' || objectType === 'generic' ? objectType : null
   }
   return null
 }

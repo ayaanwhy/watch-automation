@@ -122,6 +122,10 @@ export interface SandboxNormalizedProductItem {
   imagePath: string | null
   availability: SandboxProductAvailability
   measurement: SandboxProductMeasurementInfo
+  // Optional source identifiers used only by the Gemstone tilt-correction
+  // adapter. They are never synthesized from SKU.
+  stockCode?: string
+  stockItemId?: string
 }
 
 export interface SandboxNormalizedTemporaryBatch {

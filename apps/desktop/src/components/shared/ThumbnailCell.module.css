@@ -57,7 +57,7 @@
   bottom: 16px;
   width: 100%;
   height: calc(100% - 16px);
-  object-fit: cover;
+  object-fit: contain;
   transition: opacity var(--duration-160) var(--ease-out), filter var(--duration-160) var(--ease-out);
 }
 

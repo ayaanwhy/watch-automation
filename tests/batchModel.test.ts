@@ -3,6 +3,7 @@ import {
   applyStagePatch,
   computeCurrentStage,
   computeNextStage,
+  computeProductType,
   createBatchDetail,
   deriveBatchStatus,
   formatBatchTitle,
@@ -146,5 +147,21 @@ describe('summarize', () => {
       { type: 'watch', status: 'not_started' },
     ])
     expect(summary.currentStage).toBe('preprocessing')
+  })
+})
+
+describe('computeProductType — Preprocessing target classification', () => {
+  const preprocessing = (objectType: string) => {
+    const batch = createBatchDetail({ id: 'b', seq: 1, sourceDir: '/src', pipeline: ['preprocessing'], now: NOW })
+    batch.stages[0].config = { objectType }
+    return computeProductType(batch.stages, 'preprocessing')
+  }
+
+  it('resolves every Preprocessing target, including Gemstone', () => {
+    for (const t of ['watch', 'ring', 'bracelet', 'earring', 'gemstone', 'generic']) expect(preprocessing(t)).toBe(t)
+  })
+
+  it('still leaves an unrecognized target unclassified (never guessed)', () => {
+    expect(preprocessing('necklace')).toBeNull()
   })
 })

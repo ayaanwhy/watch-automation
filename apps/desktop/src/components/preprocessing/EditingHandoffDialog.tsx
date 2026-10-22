@@ -3,13 +3,13 @@ import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import type { EditingHandoffRotate } from '../../types/ipc'
-import type { EditingProduct } from '../../types/navigation'
+import type { HandoffDestination } from '../../types/navigation'
 import styles from './EditingHandoffDialog.module.css'
 
 export interface EditingHandoffOptions {
   trim: boolean
   rotate: EditingHandoffRotate
-  destination: EditingProduct
+  destination: HandoffDestination
 }
 
 interface EditingHandoffDialogProps {
@@ -21,7 +21,7 @@ interface EditingHandoffDialogProps {
   // batch is more useful than repeating whatever was picked last time.
   // Undefined when the source batch's target is generic/unrecognized, in
   // which case prior behavior (last-used pref, else Watch) applies.
-  suggestedDestination?: EditingProduct
+  suggestedDestination?: HandoffDestination
 }
 
 const ROTATE_OPTIONS: { value: EditingHandoffRotate; label: string }[] = [
@@ -33,7 +33,7 @@ const ROTATE_OPTIONS: { value: EditingHandoffRotate; label: string }[] = [
 
 // Watch, Ring, Bracelet, and (Phase 12C) Earring are all fully wired
 // destinations — none are disabled placeholders.
-const DESTINATION_OPTIONS: { value: EditingProduct; label: string }[] = [
+const DESTINATION_OPTIONS: { value: HandoffDestination; label: string }[] = [
   { value: 'watch', label: 'Watch' },
   { value: 'ring', label: 'Ring' },
   { value: 'bracelet', label: 'Bracelet' },
@@ -48,7 +48,7 @@ const DESTINATION_OPTIONS: { value: EditingProduct; label: string }[] = [
 export function EditingHandoffDialog({ onConfirm, onClose, suggestedDestination }: EditingHandoffDialogProps) {
   const [trim, setTrim] = useState(true)
   const [rotate, setRotate] = useState<EditingHandoffRotate>('ccw')
-  const [destination, setDestination] = useState<EditingProduct>(suggestedDestination ?? 'watch')
+  const [destination, setDestination] = useState<HandoffDestination>(suggestedDestination ?? 'watch')
   const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {

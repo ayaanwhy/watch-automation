@@ -78,6 +78,7 @@ const PRODUCT_TYPE_FILTER_OPTIONS: { value: ProductTypeFilter; label: string }[]
   { value: 'ring', label: 'Rings' },
   { value: 'bracelet', label: 'Bracelets' },
   { value: 'earring', label: 'Earrings' },
+  { value: 'gemstone', label: 'Gemstones' },
   { value: 'watch', label: 'Watch' },
 ]
 

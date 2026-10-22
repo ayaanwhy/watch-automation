@@ -1,0 +1,5 @@
+# Validated package line for the service's intended CUDA 12.1/Python 3.11 base.
+# The CUDA wheels are installed from the official PyTorch cu121 wheel index.
+torch==2.5.1+cu121
+torchvision==0.20.1+cu121
+protobuf>=4.25.8,<5

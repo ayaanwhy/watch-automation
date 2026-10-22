@@ -21,8 +21,8 @@
 // automationError.ts) attached at the right level — the item, the product
 // pipeline, or the run — never a bare string. Completed work is never
 // relabelled by a later failure or by cancellation.
-import { copyFile, mkdir, readdir, rm } from 'node:fs/promises'
-import { basename, extname, join } from 'node:path'
+import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises'
+import { basename, dirname, extname, join } from 'node:path'
 import { createBatch, getBatch, updateStage } from '../services/batchRegistry'
 import { countsFromImages } from '../services/subprocessProtocol'
 import { logger } from '../logger'
@@ -474,7 +474,11 @@ function makeReporter(
   alive: Set<string>,
   failures: Map<string, AutomationError>,
 ): ProductReporter {
-  const stemToSku = new Map(items.map(i => [safeSegment(i.sku).toLowerCase(), i.sku]))
+  const stemToSku = new Map<string, string>()
+  for (const item of items) {
+    stemToSku.set(safeSegment(item.sku).toLowerCase(), item.sku)
+    stemToSku.set(item.sku.toLowerCase(), item.sku)
+  }
   return {
     stage: (sku, stageId, status) => recorder.stage(productType, sku, stageId, status),
     stagesDone: (sku, ids, phase) => recorder.stagesDone(productType, sku, ids, phase),
@@ -504,6 +508,7 @@ async function dispatchEditing(p: {
   batchId: string
   items: SandboxNormalizedProductItem[]
   reporter: ProductReporter
+  resumeFromStage?: string
 }): Promise<SandboxEditingStepResult> {
   const { runId, productType, reporter } = p
   const common = { inputDir: p.inputDir, outputDir: p.outputDir, batchId: p.batchId, reporter }
@@ -513,7 +518,7 @@ async function dispatchEditing(p: {
   if (productType === 'earring') {
     return runSandboxEarringEditing({ ...common, runId, items: p.items, cancelHooks: cancelHooksFor(runId) })
   }
-  if (productType === 'gemstone') return runSandboxGemstoneEditing({ ...common, items: p.items })
+  if (productType === 'gemstone') return runSandboxGemstoneEditing({ ...common, runId, items: p.items, cancelHooks: cancelHooksFor(runId), resumeFromStage: p.resumeFromStage })
   return runSandboxWatchEditing({ ...common, items: p.items, isCancelled: () => isCancelRequested(runId) })
 }
 
@@ -613,6 +618,7 @@ async function runProductPipeline(ctx: JobContext, productType: SandboxProductTy
     reporter,
     cancelHooks: cancelHooksFor(runId),
   })
+  if (await isCancelRequested(runId)) return cancelPipeline()
   if (!preprocessed.ok) {
     return failPipeline(preprocessed.failure ?? makeAutomationError('PREPROCESSING_FAILED', { productType, technicalMessage: preprocessed.error }))
   }
@@ -736,6 +742,50 @@ async function copySkuFiles(srcDir: string, destDir: string, sku: string): Promi
   return files.length
 }
 
+// Gemstone Editing stores resumable per-SKU stage outputs in a hidden
+// workspace beside its public compare/frontImage files. Keep the attempt
+// workspace isolated while seeding valid successful checkpoints from the
+// prior attempt; only this SKU's files are copied, then merged after success.
+async function copyGemstoneCheckpoints(srcDir: string, destDir: string, sku: string): Promise<void> {
+  const safe = safeSegment(sku)
+  for (const stageDir of ['initial-trim', 'tilt-correction', 'corrected-pool']) {
+    const source = join(srcDir, stageDir, `${safe}.png`)
+    try {
+      await stat(source)
+      const destination = join(destDir, stageDir, `${safe}.png`)
+      await mkdir(dirname(destination), { recursive: true })
+      await copyFile(source, destination)
+    } catch {
+      // A missing stage checkpoint is the normal state after a failure at an
+      // earlier stage; the shared Python runner will recreate it.
+    }
+  }
+}
+
+function failedGemstoneEditingStage(item: SandboxRunItemState): string | undefined {
+  return item.stages?.find(stage => stage.phase === 'editing' && stage.status === 'failed')?.id
+}
+
+async function copyGemstoneRetryCheckpoints(srcDir: string, destDir: string, sku: string, failedStage?: string): Promise<void> {
+  const reusable = failedStage === 'initial_trim' ? []
+    : failedStage === 'tilt_correction' ? ['initial-trim']
+      : failedStage === 'post_correction_trim' ? ['initial-trim', 'tilt-correction']
+        : ['initial-trim', 'tilt-correction', 'corrected-pool']
+  for (const stageDir of reusable) {
+    const safe = safeSegment(sku)
+    const source = join(srcDir, stageDir, `${safe}.png`)
+    try {
+      await stat(source)
+      const destination = join(destDir, stageDir, `${safe}.png`)
+      await mkdir(dirname(destination), { recursive: true })
+      await copyFile(source, destination)
+    } catch {
+      // The shared runner recreates absent upstream work from its next valid
+      // checkpoint; this preserves the earliest safe restart boundary.
+    }
+  }
+}
+
 // Where an image should restart, from its persisted per-stage state. If the
 // upstream artifact it would need is gone, it falls back one boundary earlier
 // rather than failing.
@@ -795,6 +845,7 @@ export async function retryImage(runId: string, productType: SandboxProductType,
   // concurrent calls (a double click) can never both pass them.
   retrying.add(key)
   let boundary: SandboxRestartBoundary
+  const resumeFromStage = productType === 'gemstone' ? failedGemstoneEditingStage(item) : undefined
   try {
     boundary = await determineRestartBoundary(runId, productType, item)
   } catch (err) {
@@ -827,7 +878,7 @@ export async function retryImage(runId: string, productType: SandboxProductType,
     throw err
   }
 
-  void executeRetry({ runId, productType, item: normalized, boundary, attempt, config: run.universalConfig as unknown as SandboxUniversalConfig })
+  void executeRetry({ runId, productType, item: normalized, boundary, attempt, config: run.universalConfig as unknown as SandboxUniversalConfig, resumeFromStage })
     .catch(async err => {
       logger.error(`automation-engine — retry of ${key} crashed`, err)
       const failure = { ...classifyThrownError(err), productType, sku }
@@ -866,8 +917,9 @@ async function executeRetry(p: {
   boundary: SandboxRestartBoundary
   attempt: number
   config: SandboxUniversalConfig
+  resumeFromStage?: string
 }): Promise<void> {
-  const { runId, productType, item, boundary, attempt, config } = p
+  const { runId, productType, item, boundary, attempt, config, resumeFromStage } = p
   const sku = item.sku
   const safe = safeSegment(sku)
   // The run's overall status is recomputed IN THE SAME WRITE as this image's
@@ -927,6 +979,7 @@ async function executeRetry(p: {
       reporter,
       cancelHooks,
     })
+    if (await isCancelRequested(runId)) return endCancelled()
     if (!pre.ok) return endFailed(pre.failure ?? makeAutomationError('PREPROCESSING_FAILED', { productType, sku, technicalMessage: pre.error }))
     if (!alive.has(sku)) return endFailed(makeAutomationError('PREPROCESSING_FAILED', { productType, sku })) // failed inside (already reported)
     if (await isCancelRequested(runId)) return endCancelled()
@@ -947,6 +1000,15 @@ async function executeRetry(p: {
   const editingOutputDir = sandboxEditingOutputDir(workspaceId, productType)
   if (boundary !== 'post_processing') {
     await mkdir(editingOutputDir, { recursive: true })
+    if (productType === 'gemstone' && boundary === 'editing') {
+      await copyGemstoneRetryCheckpoints(
+        join(sandboxEditingOutputDir(runId, productType), '.gemstone-workspace'),
+        join(editingOutputDir, '.gemstone-workspace'),
+        sku,
+        resumeFromStage,
+      )
+      await copySkuFiles(sandboxEditingOutputDir(runId, productType), editingOutputDir, sku)
+    }
     const editing = await dispatchEditing({
       runId,
       productType,
@@ -955,6 +1017,7 @@ async function executeRetry(p: {
       batchId: retryBatch.id,
       items: [item],
       reporter,
+      ...(productType === 'gemstone' && boundary === 'editing' ? { resumeFromStage } : {}),
     })
     if (editing.cancelled) return endCancelled()
     if (!editing.ok) return endFailed(editing.failure ?? makeAutomationError('EDITING_RUNNER_FAILED', { productType, sku, technicalMessage: editing.error }), 'editing')
@@ -1023,7 +1086,12 @@ async function executeRetry(p: {
     await copySkuFiles(sandboxPreprocessedDir(workspaceId, productType), sandboxPreprocessedDir(runId, productType), sku)
     await copySkuFiles(sandboxEditingInputDir(workspaceId, productType), sandboxEditingInputDir(runId, productType), sku)
   }
-  if (boundary !== 'post_processing') await copySkuFiles(editingOutputDir, sandboxEditingOutputDir(runId, productType), sku)
+  if (boundary !== 'post_processing') {
+    await copySkuFiles(editingOutputDir, sandboxEditingOutputDir(runId, productType), sku)
+    if (productType === 'gemstone') {
+      await copyGemstoneCheckpoints(join(editingOutputDir, '.gemstone-workspace'), join(sandboxEditingOutputDir(runId, productType), '.gemstone-workspace'), sku)
+    }
+  }
 
   await mergeStageRecord({ origBatchId: origPipeline.batchId, retryBatchId: retryBatch.id, productType, sku, origEditingOutputDir: sandboxEditingOutputDir(runId, productType) })
 

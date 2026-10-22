@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Pencil, Check, X, Flag, FolderX } from 'lucide-react'
 import { useRingBraceletJob } from '../context/RingBraceletJobContext'
 import { useEarringJob } from '../context/EarringJobContext'
+import { useGemstoneJob } from '../context/GemstoneJobContext'
 import { PreprocessingSummary } from '../components/PreprocessingSummary'
 import type { EditingHandoffOptions } from '../components/preprocessing/EditingHandoffDialog'
 import { BatchDetailsSection } from '../components/batch/BatchDetailsSection'
@@ -47,7 +48,7 @@ interface BatchDetailsProps {
   // Ring & Bracelet & Earring (Phase 10D, extended in 12C) — same "run
   // another" semantic, returning to the shared Editing setup screen with the
   // same product preselected.
-  onRunAnotherEditing: (product: 'ring' | 'bracelet' | 'earring') => void
+  onRunAnotherEditing: (product: 'ring' | 'bracelet' | 'earring' | 'gemstone') => void
 }
 
 // Builds a PreprocessingSummary-shaped payload purely from a persisted stage
@@ -189,6 +190,7 @@ export default function BatchDetails({
 }: BatchDetailsProps) {
   const ringBraceletJob = useRingBraceletJob()
   const earringJob = useEarringJob()
+  const gemstoneJob = useGemstoneJob()
   const [batch, setBatch] = useState<BatchDetailRecord | null>(null)
   const [loading, setLoading] = useState(true)
   const [editingTitle, setEditingTitle] = useState(false)
@@ -332,9 +334,11 @@ export default function BatchDetails({
     if (updated) setBatch(updated)
   }
 
-  function handleRunAnotherEditing(product: 'ring' | 'bracelet' | 'earring') {
+  function handleRunAnotherEditing(product: 'ring' | 'bracelet' | 'earring' | 'gemstone') {
     if (product === 'earring') {
       earringJob.reset()
+    } else if (product === 'gemstone') {
+      gemstoneJob.reset()
     } else {
       ringBraceletJob.reset()
     }
@@ -368,12 +372,14 @@ export default function BatchDetails({
 
   const preprocessingStage = batch.stages.find(s => s.type === 'preprocessing')
   const editingStage = batch.stages.find(s => s.type === 'editing')
-  const editingProduct: 'ring' | 'bracelet' | 'earring' =
+  const editingProduct: 'ring' | 'bracelet' | 'earring' | 'gemstone' =
     editingStage?.config.product === 'bracelet'
       ? 'bracelet'
       : editingStage?.config.product === 'earring'
         ? 'earring'
-        : 'ring'
+        : editingStage?.config.product === 'gemstone'
+          ? 'gemstone'
+          : 'ring'
   const completedAt = latestCompletedAt(batch.stages)
 
   // Unified Images data — whichever stage has actually produced something,
@@ -427,10 +433,11 @@ export default function BatchDetails({
       // live job context already normalizes this to frontFullImage; this
       // fallback does the same for the historical/persisted path so
       // RingBraceletImagePreviewPanel renders both without a new component.
-      frontFullImage: img.assets?.frontFullImage ?? img.assets?.compare ?? null,
+      frontFullImage: img.assets?.frontFullImage ?? img.assets?.compare ?? img.assets?.initialTrim ?? null,
       frontImage: img.assets?.frontImage ?? null,
       detected: img.assets?.detected ?? null,
       needsFixing: img.needsFixing ?? null,
+      reviewReason: img.reviewReason ?? null,
       error: img.error,
       durationMs: img.durationMs,
     }))

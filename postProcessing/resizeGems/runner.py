@@ -1,14 +1,16 @@
 """Sandbox-headless resizeGems (automation-engine hardening pass).
 
-Adapted from post-scripts/resizeGems.py (which is left untouched). The core
+Adapted from post-scripts/resizeGems.py, which calls this same per-image
+function while retaining its standalone interactive workflow. The core
 algorithm is unchanged: each gemstone image is resized so that its width
 equals the sheet Width (mm) at CANVAS_PX/CANVAS_MM pixels-per-mm, then
 centered on a transparent CANVAS_PX-wide canvas. Pear-shaped stones (Shape
 contains "pear", case-insensitive) are force-rotated 90 degrees clockwise
-and sized from Height instead of Width. For every other shape the
-"rotation check" rotates 90 degrees clockwise only when the image's longer
-side (px) disagrees with the sheet's longer side (mm) — enabled by an
-explicit product decision (the original prompted for it).
+and sized from Height instead of Width. The enabled-by-default front-image
+orientation check puts the gemstone's longer pixel axis vertically. A
+landscape Pear keeps its special clockwise rotation; an already-portrait Pear
+is left in place so the special case cannot turn it sideways. Width/Height
+metadata does not override this visual orientation rule.
 
 Differences from the original personal script:
   - No interactive confirm/prompts; always proceeds (Sandbox's Final Review
@@ -38,10 +40,27 @@ from PIL import Image
 
 CANVAS_PX = 2000
 CANVAS_MM = 20
+ORIENTATION_CHECK_ENABLED = True
 
 
 def is_pear(shape):
     return "pear" in (shape or "").lower()
+
+
+def orientation_action(image_width, image_height, shape, orientation_check=ORIENTATION_CHECK_ENABLED):
+    """Return the front-image rotation needed to put a non-square stone upright.
+
+    Pear keeps its existing clockwise handling and Height-based scale, but the
+    turn is only needed when the corrected image is landscape. Other shapes
+    follow their image geometry; shape labels do not suppress a needed turn.
+    """
+    if image_width == image_height:
+        return "normal"
+    if is_pear(shape):
+        return "pear-forced" if image_width > image_height else "normal"
+    if orientation_check and image_width > image_height:
+        return "conditional"
+    return "normal"
 
 
 def parse_compare(filename):
@@ -53,29 +72,21 @@ def parse_compare(filename):
     return sku if sku and tag == "compare" else None
 
 
-def process_one(in_path, out_path, width_mm, height_mm, shape):
+def process_one(in_path, out_path, width_mm, height_mm, shape, orientation_check=ORIENTATION_CHECK_ENABLED):
     px_per_mm = CANVAS_PX / CANVAS_MM
     pear = is_pear(shape)
     target_mm = height_mm if pear else width_mm  # pear: axes swap after rotation
     new_w = int(round(target_mm * px_per_mm))
-    if new_w <= 0 or new_w > CANVAS_PX:
-        raise ValueError(f"computed width {new_w}px is outside the {CANVAS_PX}px canvas")
+    if new_w <= 0:
+        raise ValueError(f"computed width {new_w}px is not positive")
 
     with Image.open(in_path) as img:
         img.load()
         orig_w, orig_h = img.size
-        method = "normal"
-        if pear:
+        method = orientation_action(orig_w, orig_h, shape, orientation_check)
+        if method in ("pear-forced", "conditional"):
             img = img.rotate(-90, expand=True)
             orig_w, orig_h = img.size
-            method = "pear-forced"
-        else:
-            mm_longer_is_width = width_mm >= height_mm
-            px_longer_is_width = orig_w >= orig_h
-            if mm_longer_is_width != px_longer_is_width:
-                img = img.rotate(-90, expand=True)
-                orig_w, orig_h = img.size
-                method = "conditional"
 
         scale = new_w / orig_w
         new_h = int(round(orig_h * scale))
