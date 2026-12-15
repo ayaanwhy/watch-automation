@@ -35,6 +35,10 @@ export interface SandboxPostProcessingScriptContext {
   // boundary) — passed to adapters whose script needs per-SKU data
   // (resizeGems: width/height/shape). Adapters never re-parse raw metadata.
   items?: SandboxNormalizedProductItem[]
+  // The run's cancellation check, for adapters that wait on long external
+  // work (remote post-processing polls it and cancels the remote job). Local
+  // script adapters do not use it; the runner still checks between scripts.
+  isCancelled?: () => Promise<boolean>
 }
 
 // Some scripts may produce measurement/metadata results rather than
@@ -48,7 +52,7 @@ export type SandboxPostProcessingArtifact =
 
 export type SandboxPostProcessingAdapterResult =
   | { ok: true; outputDir: string; artifact?: SandboxPostProcessingArtifact }
-  | { ok: false; error: string; unavailable?: boolean; failure?: AutomationError }
+  | { ok: false; error: string; unavailable?: boolean; failure?: AutomationError; cancelled?: boolean }
 
 // Documents what the REAL implementation would need to prove, once one
 // exists, before this script could safely run concurrently with anything

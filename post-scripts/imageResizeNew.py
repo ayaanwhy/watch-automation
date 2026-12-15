@@ -217,7 +217,7 @@ def adjust_image_heights(folder_path):
     print("\nAll planned B (frontFullImage) adjustments completed.")
 
 if __name__ == "__main__":
-    folder_path = "/Volumes/PortableSSD 1/demo clients/misc/slot10/exported"
+    folder_path = "/Volumes/PortableSSD/SandboxStuff/newtypes/exported2"
     if not os.path.exists(folder_path):
         print(f"Folder '{folder_path}' not found.")
     else:

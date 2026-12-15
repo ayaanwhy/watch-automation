@@ -18,7 +18,7 @@ from PIL import Image
 import pandas as pd
 
 # --- USER CONFIG ---
-INPUT_FOLDER = "/Volumes/PortableSSD 1/demo clients/misc/compare-demo/earrings"
+INPUT_FOLDER = "/Volumes/PortableSSD/demo clients/shoplc/slot1/exported/earrings"
 OUTPUT_FILENAME = "measurements.xlsx"
 long_ratio_threshold = 0.8
 EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff"}

@@ -98,6 +98,8 @@ export type AutomationErrorCode =
   | 'POSTPROCESSING_OUTPUT_INVALID'
   | 'POSTPROCESSING_PATH_FAILURE'
   | 'POSTPROCESSING_CAPABILITY_UNAVAILABLE'
+  | 'POSTPROCESSING_REMOTE_START_FAILED'
+  | 'POSTPROCESSING_REMOTE_FAILED'
   // filesystem
   | 'WORKSPACE_CREATE_FAILED'
   | 'PERMISSION_DENIED'
@@ -217,6 +219,8 @@ export const AUTOMATION_ERROR_CATALOG: Record<AutomationErrorCode, CatalogEntry>
   POSTPROCESSING_OUTPUT_INVALID: { stage: 'post_processing', message: c => `${script(c)} produced an invalid output.`, action: 'Check the input images and retry.', retryable: true },
   POSTPROCESSING_PATH_FAILURE: { stage: 'post_processing', message: c => `${script(c)} could not access its input/output folder.`, action: 'Check disk space and folder permissions, then retry.', retryable: true },
   POSTPROCESSING_CAPABILITY_UNAVAILABLE: { stage: 'post_processing', message: c => `${script(c)} is not available in this installation.`, action: 'This step cannot run until its required capability/metadata exists.', retryable: false },
+  POSTPROCESSING_REMOTE_START_FAILED: { stage: 'post_processing', message: c => `${script(c)} could not be submitted to the remote post-processing service.`, action: 'Check the service URL, token and network connection, then retry.', retryable: true },
+  POSTPROCESSING_REMOTE_FAILED: { stage: 'post_processing', message: c => `${script(c)} failed on the remote post-processing service.`, action: 'Retry the run; expand the details for the per-image reason.', retryable: true },
 
   WORKSPACE_CREATE_FAILED: { stage: 'filesystem', message: () => 'The processing workspace could not be created.', action: 'Check free disk space and folder permissions, then retry.', retryable: true },
   PERMISSION_DENIED: { stage: 'filesystem', message: () => 'Permission was denied while accessing a file or folder.', action: 'Grant the application access to the folder and retry.', retryable: true },

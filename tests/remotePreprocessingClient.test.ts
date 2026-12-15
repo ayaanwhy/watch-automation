@@ -67,6 +67,48 @@ describe('remote preprocessing client', () => {
     expect(reporter.stagesDone).toHaveBeenCalledWith('SKU-01', ['upscale', 'background_removal'], 'preprocessing')
   })
 
+  it('submits Necklace images like any other product and accepts the echoed productType/batchId metadata', async () => {
+    const root = await tempDir()
+    const sourceDir = join(root, 'source')
+    const outputDir = join(root, 'output')
+    await mkdir(sourceDir)
+    const image = await sharp({ create: { width: 3, height: 5, channels: 4, background: '#abcdef' } }).png().toBuffer()
+    const fs = await import('node:fs/promises')
+    await fs.writeFile(join(sourceDir, 'NK-001.png'), image)
+    await fs.writeFile(join(sourceDir, 'NK-002.jpg'), await sharp(image).jpeg().toBuffer())
+    const config = { operation: 'both' as const, upscaleFactor: 2 as const, trim: false, rotate: 0 as const, resizeToHeight: null }
+    const echoed = { productType: 'necklace', batchId: 'batch-nk' }
+    let manifest: Record<string, unknown> | undefined
+    let uploaded: string[] = []
+    const fetcher = vi.fn(async (inputUrl: string | URL | Request, init?: RequestInit) => {
+      const url = String(inputUrl)
+      if (url.endsWith('/api/v1/jobs')) {
+        const form = init?.body as FormData
+        manifest = JSON.parse(String(form.get('manifest')))
+        uploaded = form.getAll('files').map(file => (file as File).name)
+        return json({ jobId: 'nk-1', status: 'queued' }, 202)
+      }
+      const images = [{ inputName: 'NK-001.png', status: 'completed', outputName: 'NK-001.png', stages: {} }, { inputName: 'NK-002.jpg', status: 'completed', outputName: 'NK-002.png', stages: {} }]
+      if (url.endsWith('/api/v1/jobs/nk-1')) return json({ jobId: 'nk-1', status: 'completed', ...echoed, progress: { total: 2, completed: 2, failed: 0, terminal: 2, currentImage: null, currentStage: null }, images, error: null })
+      if (url.endsWith('/results')) return json({ jobId: 'nk-1', status: 'completed', ...echoed, images, outputs: [
+        { artifactId: 'c'.repeat(32), inputName: 'NK-001.png', outputName: 'NK-001.png', downloadUrl: `/api/v1/jobs/nk-1/results/${'c'.repeat(32)}` },
+        { artifactId: 'd'.repeat(32), inputName: 'NK-002.jpg', outputName: 'NK-002.png', downloadUrl: `/api/v1/jobs/nk-1/results/${'d'.repeat(32)}` },
+      ] })
+      return new Response(new Uint8Array(image), { headers: { 'content-type': 'image/png' } })
+    })
+    const reporter = { skuForFile: (file: string) => file.slice(0, 6), stage: vi.fn(), stagesDone: vi.fn(), fail: vi.fn() }
+    const result = await runRemotePreprocessing({ baseUrl: 'http://preprocess.local', token: 't', fetcher: fetcher as typeof fetch, pollIntervalMs: 0 }, {
+      sourceDir, outputDir, productType: 'necklace', batchId: 'batch-nk', config, runnerOptions, reporter,
+    })
+    expect(result).toEqual({ ok: true, imageFailures: [] })
+    expect(manifest).toEqual({ productType: 'necklace', batchId: 'batch-nk', config, runnerOptions })
+    expect(uploaded).toEqual(['NK-001.png', 'NK-002.jpg'])
+    expect((await readdir(outputDir)).sort()).toEqual(['NK-001.png', 'NK-002.png'])
+    expect(reporter.fail).not.toHaveBeenCalled()
+    expect(reporter.stagesDone).toHaveBeenCalledWith('NK-001', ['upscale', 'background_removal'], 'preprocessing')
+    expect(reporter.stagesDone).toHaveBeenCalledWith('NK-002', ['upscale', 'background_removal'], 'preprocessing')
+  })
+
   it('retains partial batch failures while returning validated successful outputs', async () => {
     const root = await tempDir()
     const sourceDir = join(root, 'source')

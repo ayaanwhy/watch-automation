@@ -1,7 +1,7 @@
 import os
 import threading
 from PIL import Image
-import pillow_avif
+# import pillow_avif
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # =======================
@@ -12,7 +12,7 @@ INPUT_FOLDERS = [
     # "/Volumes/PortableSSD 1/demo clients/seiko/Exports/slot8/exported2",
     # "/Volumes/PortableSSD 1/demo clients/seiko/Exports/slot8/compare2",
     # "/Volumes/PortableSSD 1/demo clients/misc/slot10/exported",
-    "/Volumes/PortableSSD 1/demo clients/misc/slot10/compare-2k",
+    "/Volumes/PortableSSD/SandboxStuff/newtypes/exported2",
 
     # "/Volumes/PortableSSD 1/demo clients/titan/batches/batch15c/exported",
     # "/Volumes/PortableSSD 1/demo clients/titan/batches/batch15c/compare"
@@ -20,7 +20,7 @@ INPUT_FOLDERS = [
     # "/Volumes/PortableSSD 1/demo clients/crgems/Exports/slot3/resized"
 ]
 
-OUTPUT_FOLDER = "/Volumes/PortableSSD 1/demo clients/misc/slot10/compressed"
+OUTPUT_FOLDER = "/Volumes/PortableSSD/SandboxStuff/newtypes/compressed2"
 
 QUALITY = 90
 SPEED = 6

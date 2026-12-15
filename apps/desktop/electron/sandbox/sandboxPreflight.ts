@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { loadBoundaryEndpoint } from '../services/boundaryEndpointPrefs'
 import { resolvePostProcessingPython, resolvePreprocessingPython } from '../services/pythonResolver'
+import { resolvePostProcessingBackend } from './sandboxPostProcessing/remotePostProcessing'
 import { sandboxApiClient } from './sandboxApiClient'
 import { SANDBOX_PRODUCT_AVAILABILITY } from '../../src/sandbox/types/sandboxProduct'
 import { validateSandboxUniversalConfig } from '../../src/sandbox/types/sandboxUniversalConfig'
@@ -186,6 +187,18 @@ export async function runSandboxRunPreflight(
   if (presentProductTypes.some(p => SANDBOX_PRODUCT_AVAILABILITY[p].available)) {
     checks.push(await postProcessingCapabilityCheck.run())
     if (config.preprocessing.operation !== 'none') checks.push(await preprocessingRuntimeCheck.run())
+    // Only shown when remote post-processing was opted into, so the default
+    // (local) preflight report is unchanged. Configuration only: the service
+    // is not contacted here.
+    const postBackend = resolvePostProcessingBackend()
+    if (postBackend.kind !== 'local') {
+      checks.push(result(
+        'remotePostProcessingConfig',
+        'Remote post-processing configured',
+        postBackend.kind === 'remote' ? 'ok' : 'fail',
+        postBackend.kind === 'remote' ? `compressorNew and imageResizeNew run on ${postBackend.baseUrl}.` : postBackend.reason,
+      ))
+    }
   }
 
   const configValidation = validateSandboxUniversalConfig(config, batch)

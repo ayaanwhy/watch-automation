@@ -6,11 +6,17 @@
 // subprocess call compresses every PNG in inputDir into outputDir.
 import { dirHasFiles, guarded, outputMissing, postProcessingScriptPath, runPostProcessingScript, scriptFailure } from './scriptSubprocess'
 import type { SandboxPostProcessingAdapter } from './contracts'
+import { invalidBackendFailure, resolvePostProcessingBackend, runRemoteCompressorNew } from './remotePostProcessing'
 
 export const compressorNewAdapter: SandboxPostProcessingAdapter = {
   scriptId: 'compressorNew',
   concurrency: 'batch-global',
   run: context => guarded('compressorNew', async () => {
+    // Opt-in remote execution (WPA_SANDBOX_POSTPROCESSING_BACKEND=remote);
+    // the local path below is unchanged and remains the default.
+    const backend = resolvePostProcessingBackend()
+    if (backend.kind === 'invalid') return invalidBackendFailure('compressorNew', backend.reason)
+    if (backend.kind === 'remote') return runRemoteCompressorNew(context, backend)
     const result = await runPostProcessingScript(postProcessingScriptPath('compressorNew'), [
       '--input-dir', context.inputDir,
       '--output-dir', context.outputDir,

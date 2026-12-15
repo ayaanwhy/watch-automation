@@ -4,3 +4,5 @@
 fastapi==0.115.12
 uvicorn[standard]==0.34.0
 python-multipart==0.0.20
+# Post-processing `compress` runs sharp/libvips in Node (png_compress/), not a
+# Python quantiser: see README "PNG compression and licensing".

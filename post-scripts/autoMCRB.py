@@ -3,8 +3,8 @@ import csv
 from PIL import Image
 
 # === CONFIG ===
-FOLDER_PATH = "/Volumes/PortableSSD 1/demo clients/misc/compare-demo/bracelet"
-TARGET_WIDTH_MM = 60  # <- set your desired width in millimeters
+FOLDER_PATH = "/Volumes/PortableSSD/demo clients/inessa/slotFix2/compressed 2"
+TARGET_WIDTH_MM = 15.6  # <- set your desired width in millimeters
 
 
 def process_images(folder_path, target_width_mm, compare_only):

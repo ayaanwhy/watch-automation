@@ -1,0 +1,13 @@
+{
+  "name": "wpa-postprocessing-png-compress",
+  "private": true,
+  "description": "PNG palette compression helper for the post-processing service (sharp/libvips).",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=18.17.0"
+  },
+  "dependencies": {
+    "sharp": "0.33.5"
+  }
+}

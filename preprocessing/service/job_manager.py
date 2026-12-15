@@ -32,6 +32,14 @@ OBJECT_TYPES = {
 }
 
 
+def ubg_object_type(product_type: str | None) -> str:
+    """The UBG plugin for a product type. Preprocessing (upscale and
+    background removal) is product-agnostic: a product type without its own
+    plugin (Necklace, an unfamiliar type, or none) uses the generic plugin,
+    exactly as UBG's plugin_loader does. Never a reason to reject an image."""
+    return OBJECT_TYPES.get(product_type or "", "generic")
+
+
 class ServiceJobError(Exception):
     def __init__(self, code: str, message: str, *, status_code: int = 400):
         super().__init__(message)
@@ -69,6 +77,9 @@ class Job:
             return {
                 "jobId": self.id,
                 "status": self.state,
+                # Submitted metadata, echoed verbatim for downstream editing.
+                "productType": self.manifest.get("productType"),
+                "batchId": self.manifest.get("batchId"),
                 "createdAt": self.created_at,
                 "startedAt": self.started_at,
                 "finishedAt": self.finished_at,
@@ -278,6 +289,8 @@ class JobManager:
             return {
                 "jobId": job.id,
                 "status": job.state,
+                "productType": job.manifest.get("productType"),
+                "batchId": job.manifest.get("batchId"),
                 "images": [dict(value) for value in job.images.values()],
                 "outputs": [
                     {"artifactId": artifact_id, "inputName": item["inputName"], "outputName": item["outputName"], "downloadUrl": f"/api/v1/jobs/{job.id}/results/{artifact_id}"}
@@ -306,11 +319,12 @@ class JobManager:
         cfg = job.manifest["config"]
         options = job.manifest["runnerOptions"]
         operation = cfg["operation"]
+        object_type = ubg_object_type(job.manifest.get("productType"))
         args = [
             str((self.ubg_dir / "electron_runner.py").resolve()),
             "--input-dir", str(job.workspace / "input"),
             "--output-dir", str(job.workspace / "output"),
-            "--object-type", OBJECT_TYPES[job.manifest["productType"]],
+            "--object-type", object_type,
             "--output-suffix", ".png",
         ]
         if operation in {"upscale", "both"}:
@@ -321,7 +335,8 @@ class JobManager:
             args.append("--skip-background-removal")
         if self.birefnet_model_root:
             args.extend(["--birefnet-model-root", str(self.birefnet_model_root)])
-        if cfg["operation"] in {"both", "background_removal"} and job.manifest["productType"] == "watch":
+        # SAM 2 masks are consumed only by the Watch plugin.
+        if cfg["operation"] in {"both", "background_removal"} and object_type == "watch":
             args.extend(["--sam-checkpoint", str(self.sam_checkpoint)])
         if options["refineForeground"]:
             args.append("--refine-foreground")
@@ -347,7 +362,7 @@ class JobManager:
             expected = ["BiRefNet_dynamic.safetensors", "birefnet.py", "BiRefNet_config.py"]
             if not all((self.birefnet_model_root / name).is_file() for name in expected):
                 raise ServiceJobError("BIREFNET_MODEL_MISSING", "BiRefNet files are missing; configure WPA_BIREFNET_MODEL_ROOT with the model weights and model code.", status_code=503)
-            if job.manifest["productType"] == "watch" and not self.sam_checkpoint.is_file():
+            if ubg_object_type(job.manifest.get("productType")) == "watch" and not self.sam_checkpoint.is_file():
                 raise ServiceJobError("SAM2_MODEL_MISSING", "The Watch preprocessing configuration requires SAM 2; configure WPA_SAM_CHECKPOINT with sam2.1_hiera_tiny.pt.", status_code=503)
         if op in {"both", "upscale"}:
             model = f"RealESRGAN_x{cfg['upscaleFactor']}plus.pth"

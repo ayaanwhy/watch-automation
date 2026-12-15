@@ -112,6 +112,7 @@ export async function runSandboxPostProcessingForProduct(params: {
         outputDir,
         batchId: params.batchId,
         items: params.items,
+        isCancelled: params.isCancelled,
       })
     } catch (err) {
       params.onScript?.({ scriptId: script.id, label: script.label, status: 'failed' })
@@ -129,6 +130,12 @@ export async function runSandboxPostProcessingForProduct(params: {
         outputDir: currentInputDir,
         artifacts,
       }
+    }
+
+    if (!result.ok && result.cancelled) {
+      // Only remote adapters report this: the run was cancelled while the
+      // step was waiting on the service (the remote job is cancelled too).
+      return { ok: false, cancelled: true, completedScriptIds, outputDir: currentInputDir, artifacts }
     }
 
     if (!result.ok) {
