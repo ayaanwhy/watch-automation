@@ -1,8 +1,19 @@
+import importlib.util
 import os
 import threading
+from pathlib import Path
 from PIL import Image
-# import pillow_avif
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+# PNG is the only output. Compression uses the same encoder and settings as the
+# app (postProcessing/compressorNew) and the post-processing service: sharp/libvips
+# with its BSD-2-Clause libimagequant, via preprocessing/service/png_compressor.py
+# (palette, quality 98, zlib level 9, effort 4, dither 1.0). Needs Node.js (or
+# WPA_POSTPROCESSING_NODE) and the repository's node_modules (`npm install`).
+_PNG_COMPRESSOR = Path(__file__).resolve().parents[1] / "preprocessing" / "service" / "png_compressor.py"
+_spec = importlib.util.spec_from_file_location("wpa_png_compressor", _PNG_COMPRESSOR)
+png = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(png)
 
 # =======================
 # CONFIG
@@ -22,15 +33,8 @@ INPUT_FOLDERS = [
 
 OUTPUT_FOLDER = "/Volumes/PortableSSD/SandboxStuff/newtypes/compressed2"
 
-QUALITY = 90
-SPEED = 6
 MAX_IMAGES = None  # per-folder limit
 THREADS = 16
-
-# PNG quantization settings (lossy-but-visually-lossless)
-PNG_MIN_QUALITY = 0   # Lower = smaller file, more color loss (0–100)
-PNG_MAX_QUALITY = 98   # Upper bound — keeps it near-lossless
-PNG_DITHERING = 1.0    # 0.0 = no dither, 1.0 = full (smoother gradients)
 
 os.makedirs(OUTPUT_FOLDER, exist_ok=True)
 
@@ -61,34 +65,17 @@ def kb(b):
     return b / 1024
 
 # =======================
-# FORMAT SELECTION
+# COMPRESSOR
 # =======================
-while True:
-    choice = input("Output format? [1] PNG  [2] AVIF: ").strip()
-    if choice == "1":
-        OUTPUT_FORMAT = "PNG"
-        OUTPUT_EXT = ".png"
-        break
-    elif choice == "2":
-        OUTPUT_FORMAT = "AVIF"
-        OUTPUT_EXT = ".avif"
-        break
-    else:
-        print("Invalid choice. Please enter 1 or 2.")
-
-print(f"\n✅ Output format set to: {OUTPUT_FORMAT}\n")
-
-if OUTPUT_FORMAT == "PNG":
-    try:
-        import imagequant
-        USE_QUANTIZATION = True
-        print("🎨 PNG quantization enabled (near-lossless, high compression)\n")
-    except ImportError:
-        USE_QUANTIZATION = False
-        print("⚠️  imagequant not found — falling back to standard PNG optimize.")
-        print("    For best results: pip install imagequant\n")
-else:
-    USE_QUANTIZATION = False
+OUTPUT_FORMAT = "PNG"
+OUTPUT_EXT = ".png"
+compressor = png.SharpPngCompressor()
+try:
+    versions = compressor.require_bsd_quantiser()
+except png.PngCompressionError as e:
+    print(f"❌ {e}")
+    raise SystemExit(1)
+print(f"\n🎨 PNG quantization via sharp {versions['sharp']} (libimagequant {versions['libimagequant']})\n")
 
 # =======================
 # WORKER
@@ -102,23 +89,15 @@ def process_image(in_folder, out_filename, filename):
 
     try:
         with Image.open(in_path) as img:
-            if img.mode in ("P", "PA"):
-                img = img.convert("RGBA")
-
-            if OUTPUT_FORMAT == "PNG":
-                if USE_QUANTIZATION:
-                    # Quantize to 256 colors — the big savings happen here
-                    quantized = imagequant.quantize_pil_image(
-                        img,
-                        dithering_level=PNG_DITHERING,
-                        min_quality=PNG_MIN_QUALITY,
-                        max_quality=PNG_MAX_QUALITY,
-                    )
-                    quantized.save(out_path, format="PNG", optimize=True)
-                else:
-                    img.save(out_path, format="PNG", optimize=True)
-            else:
-                img.save(out_path, format="AVIF", quality=QUALITY, speed=SPEED)
+            img.load()
+            rgba = img if img.mode == "RGBA" else img.convert("RGBA")
+            # Quantize to 256 colors — the big savings happen here
+            data = compressor.compress_rgba(
+                rgba.tobytes(), rgba.width, rgba.height,
+                effort=png.DEFAULT_PNG_EFFORT, quality=png.PNG_QUALITY,
+            )
+        with open(out_path, "wb") as out_file:
+            out_file.write(data)
 
         compressed_size = os.path.getsize(out_path)
         saved = original_size - compressed_size

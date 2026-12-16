@@ -76,6 +76,9 @@ async function rootWithFailingScript(scriptDir: string): Promise<string> {
     if (d !== scriptDir) await symlink(join(REAL_ROOT, 'postProcessing', d), join(fakeRoot, 'postProcessing', d))
   }
   await writeFile(join(fakeRoot, 'postProcessing', scriptDir, 'runner.py'), 'import sys\nsys.stderr.write("injected failure")\nsys.exit(3)\n')
+  // The real PNG helper, so the run preflight's compressor check passes and
+  // the injected failure happens at the script itself.
+  await symlink(join(REAL_ROOT, 'preprocessing'), join(fakeRoot, 'preprocessing'))
   return fakeRoot
 }
 

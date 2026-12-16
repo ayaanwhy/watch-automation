@@ -21,15 +21,13 @@ from typing import Any, Callable
 import numpy as np
 from PIL import Image
 
-from .png_compressor import PngCompressionError, SharpPngCompressor, default_compressor
+from .png_compressor import DEFAULT_PNG_EFFORT, PNG_QUALITY, PngCompressionError, SharpPngCompressor, default_compressor
 
 OPERATIONS = ("compress", "remove_shadows", "trim_necklace", "pad", "fit_to_canvas")
 # Operations whose images[] entries carry per-image settings.
 PER_IMAGE_PARAM_OPERATIONS = {"pad", "fit_to_canvas"}
 ACCEPTED_FORMATS = {"PNG", "JPEG", "WEBP"}
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-# compress: palette quantisation quality (fixed by the handover) and zlib level.
-PNG_QUALITY = 98
 MAX_DIMENSION = 100_000
 
 
@@ -100,7 +98,7 @@ def validate_job_params(operation: str, params: Any) -> dict[str, Any]:
         _reject_unknown(params, {"format", "pngEffort"}, "job")
         if "format" in params and params["format"] != "png":
             raise ParamsError("'format' must be \"png\" (PNG is the only output format).")
-        return {"pngEffort": _int(params, "pngEffort", low=1, high=10, default=4)}
+        return {"pngEffort": _int(params, "pngEffort", low=1, high=10, default=DEFAULT_PNG_EFFORT)}
     if operation == "remove_shadows":
         _reject_unknown(params, {"alphaThreshold"}, "job")
         return {"alphaThreshold": _int(params, "alphaThreshold", low=0, high=255, default=90)}

@@ -4,7 +4,7 @@
 // correct. Where a failure needs an external service (Watch AI) only the
 // network edge (fetch) is substituted — the classification under test is real.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtemp, rm, mkdir, writeFile, copyFile } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, writeFile, copyFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
@@ -218,6 +218,51 @@ describe('post-processing script failure kinds — real subprocess, structured m
     expect(failure.message).not.toContain('Traceback')
     expect(failure.technicalMessage).toContain('ModuleNotFoundError')
   })
+
+  it('a script that reports a missing non-Python dependency (RESULT_JSON dependencyMissing) -> POSTPROCESSING_DEPENDENCY_MISSING naming it', async () => {
+    const { result, failure } = await run(`import json, sys\nprint('RESULT_JSON:' + json.dumps({'ok': False, 'error': 'PNG compressor unavailable', 'dependencyMissing': 'sharp'}))\nsys.exit(1)\n`)
+    expect(result).toMatchObject({ failureKind: 'dependency_missing', failureDetail: 'sharp' })
+    expect(failure).toMatchObject({ code: 'POSTPROCESSING_DEPENDENCY_MISSING', stageDetail: 'compressorNew', retryable: true })
+    expect(failure.message).toContain('(sharp)')
+    // A non-string dependencyMissing is not trusted: plain non-zero exit.
+    expect((await run(`import sys\nprint('RESULT_JSON:{"ok": false, "dependencyMissing": 1}')\nsys.exit(1)\n`)).failure.code).toBe('POSTPROCESSING_NONZERO_EXIT')
+  })
+
+  it('extra env is added to (not instead of) the inherited environment', async () => {
+    const { runPostProcessingScript } = await import('../apps/desktop/electron/sandbox/sandboxPostProcessing/scriptSubprocess')
+    const script = join(scratchDir, 'env.py')
+    await writeFile(script, `import json, os\nprint('RESULT_JSON:' + json.dumps({'ok': True, 'extra': os.environ.get('WPA_TEST_EXTRA'), 'path': bool(os.environ.get('PATH'))}))\n`)
+    const result = await runPostProcessingScript(script, [], { WPA_TEST_EXTRA: 'yes' })
+    expect(result.resultJson).toMatchObject({ ok: true, extra: 'yes', path: true })
+  })
+
+  it('compressorNew runs the PNG helper with the app executable as Node unless WPA_POSTPROCESSING_NODE is set', async () => {
+    const { pngHelperNodeEnv } = await import('../apps/desktop/electron/sandbox/sandboxPostProcessing/compressorNewAdapter')
+    expect(pngHelperNodeEnv({}, '/Applications/App.app/Contents/MacOS/App')).toEqual({ WPA_POSTPROCESSING_NODE: '/Applications/App.app/Contents/MacOS/App', ELECTRON_RUN_AS_NODE: '1' })
+    expect(pngHelperNodeEnv({ WPA_POSTPROCESSING_NODE: '/usr/local/bin/node' }, '/x')).toEqual({})
+    expect(pngHelperNodeEnv({ WPA_POSTPROCESSING_NODE: '  ' }, '/x')).toEqual({ WPA_POSTPROCESSING_NODE: '/x', ELECTRON_RUN_AS_NODE: '1' })
+  })
+
+  it('local compressorNew with no usable Node.js fails as POSTPROCESSING_DEPENDENCY_MISSING (sharp) and writes nothing — no fallback encoder', async () => {
+    const input = join(scratchDir, 'in')
+    const output = join(scratchDir, 'out')
+    await mkdir(input)
+    await sharp({ create: { width: 4, height: 4, channels: 4, background: { r: 10, g: 20, b: 30, alpha: 1 } } }).png().toFile(join(input, 'a.png'))
+    const previous = process.env.WPA_POSTPROCESSING_NODE
+    process.env.WPA_POSTPROCESSING_NODE = join(scratchDir, 'no-such-node')
+    try {
+      const { compressorNewAdapter } = await import('../apps/desktop/electron/sandbox/sandboxPostProcessing/compressorNewAdapter')
+      const result = await compressorNewAdapter.run({ runId: 'r', productType: 'ring', scriptId: 'compressorNew', inputDir: input, outputDir: output, batchId: 'b' }) as any
+      expect(result.ok).toBe(false)
+      expect(result.failure).toMatchObject({ code: 'POSTPROCESSING_DEPENDENCY_MISSING', stageDetail: 'compressorNew' })
+      expect(result.failure.message).toContain('(sharp)')
+      expect(result.failure.technicalMessage).toContain('Node.js was not found')
+      expect(await readdir(output).catch(() => [])).toEqual([])
+    } finally {
+      if (previous === undefined) delete process.env.WPA_POSTPROCESSING_NODE
+      else process.env.WPA_POSTPROCESSING_NODE = previous
+    }
+  }, 60000)
 
   it('non-zero exit -> NONZERO_EXIT (stderr kept as technical detail)', async () => {
     const { failure } = await run(`import sys\nprint('boom detail', file=sys.stderr)\nsys.exit(3)\n`)

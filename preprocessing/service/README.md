@@ -451,6 +451,19 @@ effort: pngEffort, dither: 1})` on the RGBA pixels the service decoded.
 - Cost: one short-lived Node process per image (about 0.1–0.15 s overhead),
   each limited to one libvips thread so `WPA_POSTPROCESSING_WORKERS` remains
   the CPU budget.
+- **The desktop's local compressor uses this same code.**
+  `postProcessing/compressorNew/runner.py` (and the standalone
+  `post-scripts/compressorNew.py`) load `png_compressor.py` by path, decode
+  with Pillow to RGBA as the service does, and call `compress_rgba` with
+  `PNG_QUALITY`/`DEFAULT_PNG_EFFORT`, so local and remote output are
+  byte-identical (`tests/test_local_compressor.py`). The module needs only the
+  standard library at import, because the desktop's post-processing Python is
+  only guaranteed to have Pillow. Locally the helper runs under
+  `WPA_POSTPROCESSING_NODE`, or the desktop's own Electron binary with
+  `ELECTRON_RUN_AS_NODE=1`, and resolves sharp from the repository's
+  `node_modules`. Both paths call `require_bsd_quantiser()` first and refuse
+  to compress (`DEPENDENCY_MISSING`) unless sharp loads and reports
+  libimagequant 2.4.1; there is no fallback encoder.
 
 Use one Uvicorn process/one container per GPU until measured otherwise; each
 process owns one serialized GPU queue. Ensure the host job directory is

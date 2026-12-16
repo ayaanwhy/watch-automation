@@ -13,6 +13,12 @@ See README "PNG compression and licensing".
 Configuration: WPA_POSTPROCESSING_NODE (default `node` on PATH). The helper
 resolves `sharp` from png_compress/node_modules (Docker: `npm ci` there) or,
 in a development checkout, from the repository's node_modules.
+
+This module is also the desktop's local compressor: postProcessing/compressorNew/runner.py
+and post-scripts/compressorNew.py load it by path, so the local and remote
+paths use one encoder and one set of settings. It therefore needs only the
+standard library at import time (the local post-processing Python may not
+have numpy); `compress_rgba` takes raw bytes.
 """
 from __future__ import annotations
 
@@ -21,12 +27,21 @@ import os
 import subprocess
 import threading
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import numpy as np
+if TYPE_CHECKING:
+    import numpy as np
 
 HELPER = Path(__file__).resolve().parent / "png_compress" / "compress-png.mjs"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+# The compression settings, shared by the service and the local scripts.
+PNG_QUALITY = 98
+DEFAULT_PNG_EFFORT = 4
+# The libimagequant fork bundled with sharp's prebuilt libvips (BSD-2-Clause).
+# Any other build (e.g. a system libvips linked against libimagequant 2.5+,
+# which is GPL-3.0-or-later) is refused by `require_bsd_quantiser`.
+BSD_LIBIMAGEQUANT = "2.4.1"
 
 
 class PngCompressionError(Exception):
@@ -85,11 +100,31 @@ class SharpPngCompressor:
             self._probe = {"available": True, **versions}
             return self._probe
 
-    def compress(self, pixels: np.ndarray, *, effort: int, quality: int = 98) -> bytes:
-        height, width = pixels.shape[:2]
-        if pixels.ndim != 3 or pixels.shape[2] != 4 or pixels.dtype != np.uint8:
+    def require_bsd_quantiser(self) -> dict[str, Any]:
+        """Probe, and refuse to compress unless sharp loads and reports the
+        BSD-2-Clause libimagequant build. Raises DEPENDENCY_MISSING."""
+        probe = self.probe()
+        if not probe.get("available"):
+            raise PngCompressionError("DEPENDENCY_MISSING", f"PNG compressor unavailable: {probe.get('error')}")
+        if probe.get("libimagequant") != BSD_LIBIMAGEQUANT:
+            raise PngCompressionError(
+                "DEPENDENCY_MISSING",
+                f"sharp reports libimagequant {probe.get('libimagequant')!r}; only the bundled BSD-2-Clause build "
+                f"{BSD_LIBIMAGEQUANT} is allowed (see README \"PNG compression and licensing\").",
+            )
+        return probe
+
+    def compress(self, pixels: "np.ndarray", *, effort: int, quality: int = PNG_QUALITY) -> bytes:
+        if pixels.ndim != 3 or pixels.shape[2] != 4 or str(pixels.dtype) != "uint8":
             raise PngCompressionError("PROCESSING_FAILED", "PNG compression expects 8-bit RGBA pixels.")
-        result = self._run([str(width), str(height), str(effort), str(quality)], np.ascontiguousarray(pixels).tobytes())
+        height, width = pixels.shape[:2]
+        return self.compress_rgba(pixels.tobytes(), width, height, effort=effort, quality=quality)
+
+    def compress_rgba(self, data: bytes, width: int, height: int, *, effort: int, quality: int = PNG_QUALITY) -> bytes:
+        """Palette PNG of `width`x`height` raw 8-bit RGBA bytes (row-major)."""
+        if width < 1 or height < 1 or len(data) != width * height * 4:
+            raise PngCompressionError("PROCESSING_FAILED", "PNG compression expects width*height*4 bytes of RGBA.")
+        result = self._run([str(width), str(height), str(effort), str(quality)], data)
         if result.returncode != 0:
             stderr = result.stderr.decode("utf-8", "replace")
             if "Cannot find package 'sharp'" in stderr:

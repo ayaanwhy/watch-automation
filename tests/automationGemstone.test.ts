@@ -431,6 +431,8 @@ print(json.dumps({'front_retry': counts['front'], 'tilt_reuse': True, 'compare_r
         if (d !== 'compressorNew') await symlink(join(realRoot, 'postProcessing', d), join(fakeRoot, 'postProcessing', d))
       }
       await writeFile(join(fakeRoot, 'postProcessing', 'compressorNew', 'runner.py'), 'import sys\nsys.stderr.write("boom")\nsys.exit(3)\n')
+      // The real PNG helper, so the run preflight's compressor check passes.
+      await symlink(join(realRoot, 'preprocessing'), join(fakeRoot, 'preprocessing'))
       const { configureEngineRuntime } = await import('../apps/desktop/electron/sandbox/engine/runtime')
       configureEngineRuntime({ projectRoot: () => fakeRoot })
 

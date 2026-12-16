@@ -210,7 +210,7 @@ export const AUTOMATION_ERROR_CATALOG: Record<AutomationErrorCode, CatalogEntry>
   EDITING_OUTPUT_INVALID: { stage: 'editing', message: c => `Editing produced an invalid output${forSku(c)}.`, action: 'Retry the run.', retryable: true },
 
   POSTPROCESSING_PYTHON_UNAVAILABLE: { stage: 'post_processing', message: c => `${script(c)} could not run: the Python runtime is unavailable.`, action: 'Install or configure the required Python runtime and retry.', retryable: true },
-  POSTPROCESSING_DEPENDENCY_MISSING: { stage: 'post_processing', message: c => `${script(c)} could not run: a required Python package is missing${c.detail ? ` (${c.detail})` : ''}.`, action: 'Install the missing package in the Python runtime and retry.', retryable: true },
+  POSTPROCESSING_DEPENDENCY_MISSING: { stage: 'post_processing', message: c => `${script(c)} could not run: a required package is missing${c.detail ? ` (${c.detail})` : ''}.`, action: 'Install the missing package (Python runtime, or Node.js/sharp for compressorNew) and retry.', retryable: true },
   POSTPROCESSING_SCRIPT_MISSING: { stage: 'post_processing', message: c => `The ${script(c)} script is missing from this installation.`, action: 'Reinstall/repair the application so the post-processing scripts are present.', retryable: false },
   POSTPROCESSING_LAUNCH_FAILED: { stage: 'post_processing', message: c => `${script(c)} could not be started.`, action: 'Check the Python runtime and retry.', retryable: true },
   POSTPROCESSING_NONZERO_EXIT: { stage: 'post_processing', message: c => `${script(c)} failed while processing.`, action: 'Retry the run; expand the details for the technical reason.', retryable: true },

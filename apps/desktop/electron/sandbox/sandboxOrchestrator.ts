@@ -209,7 +209,7 @@ function initialItems(
 
 // Maps a failing preflight check to its structured cause by check id (never
 // by message text).
-function preflightFailure(checks: { id: string; label: string; detail: string }[]): AutomationError {
+function preflightFailure(checks: { id: string; label: string; detail: string; failureDetail?: string }[]): AutomationError {
   const first = checks[0]
   const detail = checks.map(c => `${c.label}: ${c.detail}`).join('; ')
   const byId: Record<string, AutomationErrorCode> = {
@@ -217,10 +217,13 @@ function preflightFailure(checks: { id: string; label: string; detail: string }[
     watchEndpointReachable: 'WATCH_BOUNDARY_UNAVAILABLE',
     postProcessingCapability: 'PYTHON_UNAVAILABLE',
     preprocessingRuntime: 'PYTHON_UNAVAILABLE',
+    compressorRuntime: 'POSTPROCESSING_DEPENDENCY_MISSING',
     configurationValid: 'CONFIGURATION_INVALID',
   }
   const code = byId[first?.id ?? ''] ?? 'PREFLIGHT_FAILED'
-  const failure = makeAutomationError(code, { technicalMessage: detail, detail: code === 'CONFIGURATION_INVALID' ? first.detail : undefined })
+  const failure = code === 'POSTPROCESSING_DEPENDENCY_MISSING'
+    ? makeAutomationError(code, { technicalMessage: detail, stageDetail: 'compressorNew', detail: first.failureDetail })
+    : makeAutomationError(code, { technicalMessage: detail, detail: code === 'CONFIGURATION_INVALID' ? first.detail : undefined })
   // The legacy "Preflight failed — ..." wording is kept in `message`'s
   // technical companion; the headline is the specific cause.
   return { ...failure, technicalMessage: `Preflight failed — ${detail}` }

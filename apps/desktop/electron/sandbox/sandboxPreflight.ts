@@ -17,6 +17,8 @@ import { randomUUID } from 'node:crypto'
 import { loadBoundaryEndpoint } from '../services/boundaryEndpointPrefs'
 import { resolvePostProcessingPython, resolvePreprocessingPython } from '../services/pythonResolver'
 import { resolvePostProcessingBackend } from './sandboxPostProcessing/remotePostProcessing'
+import { checkPngCompressorRuntime } from './sandboxPostProcessing/pngCompressorRuntime'
+import { SANDBOX_POST_PROCESSING_SCRIPTS } from '../../src/sandbox/types/sandboxPostProcessing'
 import { sandboxApiClient } from './sandboxApiClient'
 import { SANDBOX_PRODUCT_AVAILABILITY } from '../../src/sandbox/types/sandboxProduct'
 import { validateSandboxUniversalConfig } from '../../src/sandbox/types/sandboxUniversalConfig'
@@ -149,6 +151,21 @@ const preprocessingRuntimeCheck = makeCheck(
   },
 )
 
+// The local compressorNew (compulsory for every available product) runs the
+// service's PNG helper under the app's Node runtime and needs sharp with its
+// bundled BSD libimagequant 2.4.1. Probed here, once per session on success
+// (see pngCompressorRuntime.ts), so a missing or wrong sharp fails the run
+// before preprocessing starts. There is no fallback encoder to fall back to.
+const compressorRuntimeCheck = makeCheck(
+  'compressorRuntime',
+  'PNG compressor available (Node.js + sharp, libimagequant 2.4.1)',
+  async (id, label) => {
+    const runtime = await checkPngCompressorRuntime()
+    if (runtime.ok) return result(id, label, 'ok', `sharp ${runtime.sharp ?? '?'} (libvips ${runtime.libvips ?? '?'}, libimagequant ${runtime.libimagequant}) loads under ${runtime.node}.`)
+    return { ...result(id, label, 'fail', `${runtime.reason} Required: ${runtime.dependency}.`), failureDetail: runtime.dependency }
+  },
+)
+
 const CHECKS: SandboxPreflightCheck[] = [sandboxRunStorageCheck, watchEndpointReachableCheck, sandboxApiClientCheck]
 
 function worstStatus(checks: SandboxPreflightCheckResult[]): SandboxPreflightStatus {
@@ -186,11 +203,15 @@ export async function runSandboxRunPreflight(
   }
   if (presentProductTypes.some(p => SANDBOX_PRODUCT_AVAILABILITY[p].available)) {
     checks.push(await postProcessingCapabilityCheck.run())
-    if (config.preprocessing.operation !== 'none') checks.push(await preprocessingRuntimeCheck.run())
-    // Only shown when remote post-processing was opted into, so the default
-    // (local) preflight report is unchanged. Configuration only: the service
-    // is not contacted here.
     const postBackend = resolvePostProcessingBackend()
+    // Only when compressorNew will run locally (remote runs compress on the
+    // service) for a product that actually has it in its chain.
+    const compressesLocally = postBackend.kind === 'local' && presentProductTypes.some(p =>
+      SANDBOX_PRODUCT_AVAILABILITY[p].available && SANDBOX_POST_PROCESSING_SCRIPTS[p].some(s => s.id === 'compressorNew'))
+    if (compressesLocally) checks.push(await compressorRuntimeCheck.run())
+    if (config.preprocessing.operation !== 'none') checks.push(await preprocessingRuntimeCheck.run())
+    // Only shown when remote post-processing was opted into. Configuration
+    // only: the service is not contacted here.
     if (postBackend.kind !== 'local') {
       checks.push(result(
         'remotePostProcessingConfig',

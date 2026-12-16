@@ -75,7 +75,8 @@ function parseResultJson(stdout: string): Record<string, unknown> | null {
 // verify real output files exist on disk before treating a script as
 // having genuinely succeeded (defense in depth against a script that
 // exits 0 but didn't actually produce what it claims).
-export async function runPostProcessingScript(scriptPath: string, args: string[]): Promise<RunScriptResult> {
+// `env` adds to (never replaces) this process's environment for the script.
+export async function runPostProcessingScript(scriptPath: string, args: string[], env: Record<string, string> = {}): Promise<RunScriptResult> {
   const pythonPath = await resolvePostProcessingPython()
   if (!pythonPath) {
     return {
@@ -97,7 +98,7 @@ export async function runPostProcessingScript(scriptPath: string, args: string[]
     let stderr = ''
     let child
     try {
-      child = spawn(pythonPath, [scriptPath, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: process.env })
+      child = spawn(pythonPath, [scriptPath, ...args], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } })
     } catch (err) {
       resolve({ ok: false, failureKind: 'launch_failed', stdout: '', stderr: '', resultJson: null, error: `Failed to spawn Python process: ${String(err)}` })
       return
@@ -113,12 +114,15 @@ export async function runPostProcessingScript(scriptPath: string, args: string[]
       if (code !== 0) {
         logger.error(`sandbox-post-processing — ${scriptPath} exited with code ${code}`, { stderr })
         // A missing Python package surfaces as ModuleNotFoundError — Python's
-        // own exception class name, a stable contract (unlike free text).
-        const missing = /ModuleNotFoundError: No module named '([^']+)'/.exec(stderr)
+        // own exception class name, a stable contract (unlike free text). A
+        // script that checks a non-Python dependency itself (compressorNew:
+        // Node.js/sharp) reports it as RESULT_JSON `dependencyMissing`.
+        const missing = /ModuleNotFoundError: No module named '([^']+)'/.exec(stderr)?.[1]
+          ?? (typeof resultJson?.['dependencyMissing'] === 'string' ? resultJson['dependencyMissing'] as string : undefined)
         resolve({
           ok: false,
           failureKind: missing ? 'dependency_missing' : 'nonzero_exit',
-          failureDetail: missing?.[1],
+          failureDetail: missing,
           stdout,
           stderr,
           resultJson,

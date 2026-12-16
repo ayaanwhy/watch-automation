@@ -10,6 +10,9 @@ export interface SandboxPreflightCheckResult {
   label: string
   status: SandboxPreflightStatus
   detail: string
+  // For a failed check whose structured error names a dependency (today:
+  // compressorRuntime), what is missing and the version expected.
+  failureDetail?: string
 }
 
 export interface SandboxPreflightReport {
