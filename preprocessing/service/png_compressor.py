@@ -1,8 +1,11 @@
-"""PNG palette compression through sharp/libvips (the `compress` operation).
+"""sharp/libvips for the post-processing service: PNG palette compression (the
+`compress` operation) and exact-size resizing (the `fit_to_canvas` resize).
 
 The Python service decodes and validates the image itself, then hands raw
 8-bit RGBA to `png_compress/compress-png.mjs`, which calls sharp's
-`png({palette: true, quality, compressionLevel: 9, effort, dither: 1})`.
+`png({palette: true, quality, compressionLevel: 9, effort, dither: 1})`, or
+for `resize`, sharp's `resize(w, h, {fit: 'fill'})` with its default lanczos3
+kernel: the call the Sandbox makes, so enlarged edges match it exactly.
 
 Why sharp rather than the `imagequant` Python package: imagequant 1.1.6 bundles
 libimagequant 2.15.1, which is GPL-3.0-or-later (or commercial). sharp's
@@ -70,9 +73,9 @@ class SharpPngCompressor:
                 check=False,
             )
         except FileNotFoundError as exc:
-            raise PngCompressionError("DEPENDENCY_MISSING", f"Node.js was not found ({self.node}); PNG compression needs Node.js and sharp.") from exc
+            raise PngCompressionError("DEPENDENCY_MISSING", f"Node.js was not found ({self.node}); the PNG helper needs Node.js and sharp.") from exc
         except subprocess.TimeoutExpired as exc:
-            raise PngCompressionError("PROCESSING_FAILED", f"PNG compression did not finish within {self.timeout:.0f} s.") from exc
+            raise PngCompressionError("PROCESSING_FAILED", f"The PNG helper did not finish within {self.timeout:.0f} s.") from exc
 
     @staticmethod
     def _diagnostic(result: subprocess.CompletedProcess[bytes]) -> str:
@@ -125,14 +128,36 @@ class SharpPngCompressor:
         if width < 1 or height < 1 or len(data) != width * height * 4:
             raise PngCompressionError("PROCESSING_FAILED", "PNG compression expects width*height*4 bytes of RGBA.")
         result = self._run([str(width), str(height), str(effort), str(quality)], data)
-        if result.returncode != 0:
-            stderr = result.stderr.decode("utf-8", "replace")
-            if "Cannot find package 'sharp'" in stderr:
-                raise PngCompressionError("DEPENDENCY_MISSING", "sharp is not installed for the PNG helper (run `npm ci` in preprocessing/service/png_compress).")
-            raise PngCompressionError("PROCESSING_FAILED", f"PNG compression failed: {self._diagnostic(result)}")
+        self._check(result, "PNG compression")
         if not result.stdout.startswith(PNG_SIGNATURE):
             raise PngCompressionError("PROCESSING_FAILED", "PNG compression returned something that is not a PNG.")
         return result.stdout
+
+    def resize(self, pixels: "np.ndarray", width: int, height: int) -> "np.ndarray":
+        """Resize 8-bit RGBA to exactly `width`x`height` (no aspect correction)
+        with sharp's `resize(width, height, {fit: 'fill'})`: lanczos3 in
+        premultiplied alpha, sharp's default. No other resampler is used."""
+        import numpy as np
+
+        if pixels.ndim != 3 or pixels.shape[2] != 4 or str(pixels.dtype) != "uint8":
+            raise PngCompressionError("PROCESSING_FAILED", "Resizing expects 8-bit RGBA pixels.")
+        if width < 1 or height < 1:
+            raise PngCompressionError("PROCESSING_FAILED", "Resizing needs a width and height of at least 1.")
+        in_height, in_width = pixels.shape[:2]
+        if (in_width, in_height) == (width, height):
+            return pixels.copy()  # sharp returns the pixels unchanged at the same size
+        result = self._run(["--resize", str(in_width), str(in_height), str(width), str(height)], np.ascontiguousarray(pixels).tobytes())
+        self._check(result, "Resizing")
+        if len(result.stdout) != width * height * 4:
+            raise PngCompressionError("PROCESSING_FAILED", f"Resizing returned {len(result.stdout)} bytes; expected {width * height * 4}.")
+        return np.frombuffer(result.stdout, dtype=np.uint8).reshape(height, width, 4).copy()
+
+    def _check(self, result: subprocess.CompletedProcess[bytes], what: str) -> None:
+        if result.returncode == 0:
+            return
+        if "Cannot find package 'sharp'" in result.stderr.decode("utf-8", "replace"):
+            raise PngCompressionError("DEPENDENCY_MISSING", "sharp is not installed for the PNG helper (run `npm ci` in preprocessing/service/png_compress).")
+        raise PngCompressionError("PROCESSING_FAILED", f"{what} failed: {self._diagnostic(result)}")
 
 
 _default: SharpPngCompressor | None = None

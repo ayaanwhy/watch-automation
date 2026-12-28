@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import subprocess
 from io import BytesIO
 
 import numpy as np
@@ -9,14 +10,14 @@ import pytest
 from PIL import Image
 
 from preprocessing.service import postprocessing_ops as ops
-from preprocessing.service.png_compressor import SharpPngCompressor
+from preprocessing.service.png_compressor import HELPER, SharpPngCompressor
 from preprocessing.service.postprocessing_ops import ImageFailure, ParamsError, SkipImage
 
 MAX_PIXELS = 100_000_000
 SHARP = SharpPngCompressor()
 needs_sharp = pytest.mark.skipif(
     not SHARP.probe().get("available"),
-    reason=f"PNG compression needs Node.js and sharp: {SHARP.probe().get('error')}",
+    reason=f"The sharp helper needs Node.js and sharp: {SHARP.probe().get('error')}",
 )
 
 
@@ -265,6 +266,7 @@ def test_pad_zero_is_identity_and_output_limit():
 # ---- fit_to_canvas ---------------------------------------------------------------------
 
 
+@needs_sharp
 def test_fit_to_canvas_resizes_exactly_and_centres_with_floor():
     arr = rgba(4, 4, (200, 100, 50, 255))
     out = ops.fit_to_canvas(arr, targetWidthPx=3, targetHeightPx=6, canvasWidthPx=8, max_pixels=MAX_PIXELS)
@@ -275,6 +277,7 @@ def test_fit_to_canvas_resizes_exactly_and_centres_with_floor():
     assert (out[:, x:x + 3, :3] == (200, 100, 50)).all()
 
 
+@needs_sharp
 def test_fit_to_canvas_no_aspect_correction_and_equal_width():
     arr = rgba(10, 2, (9, 9, 9, 255))
     out = ops.fit_to_canvas(arr, targetWidthPx=7, targetHeightPx=3, canvasWidthPx=7, max_pixels=MAX_PIXELS)
@@ -288,6 +291,7 @@ def test_fit_to_canvas_target_wider_than_canvas_is_invalid_params():
     assert exc.value.code == "INVALID_PARAMS"
 
 
+@needs_sharp
 def test_fit_to_canvas_resize_is_premultiplied():
     # A transparent neighbour must not bleed its (black) colour into the edge.
     arr = rgba(4, 4, (0, 0, 0, 0))
@@ -296,6 +300,79 @@ def test_fit_to_canvas_resize_is_premultiplied():
     visible = out[..., 3] > 0
     assert (out[visible][:, :3] >= 250).all()
 
+
+
+def soft_edged(height: int = 30, width: int = 40) -> np.ndarray:
+    """A disc whose soft alpha edge reaches the borders, plus a hard opaque
+    left edge: where enlarging with another Lanczos implementation differs."""
+    yy, xx = np.mgrid[0:height, 0:width]
+    distance = np.sqrt((xx - width / 2 + 0.5) ** 2 + (yy - height / 2 + 0.5) ** 2)
+    arr = rgba(height, width, (200, 120, 40, 0))
+    arr[..., 3] = np.clip((min(height, width) / 2 + 4 - distance) * 60, 0, 255).astype(np.uint8)
+    arr[:, :3, 3] = 255
+    return arr
+
+
+def sharp_fill_reference(arr: np.ndarray, width: int, height: int) -> np.ndarray:
+    """sharp(png).resize(width, height, {fit: 'fill'}) run directly, without
+    the service's helper: the Sandbox's call."""
+    script = (
+        "import sharp from 'sharp';"
+        "const chunks = []; for await (const c of process.stdin) chunks.push(c);"
+        f"process.stdout.write(await sharp(Buffer.concat(chunks)).resize({width}, {height}, {{ fit: 'fill' }}).raw().toBuffer())"
+    )
+    result = subprocess.run([SHARP.node, "--input-type=module", "-e", script], input=png(arr), capture_output=True, cwd=HELPER.parent, check=True)
+    return np.frombuffer(result.stdout, dtype=np.uint8).reshape(height, width, 4)
+
+
+@needs_sharp
+@pytest.mark.parametrize("size", [(100, 75), (20, 15), (80, 12), (13, 90), (41, 31), (1, 1)], ids=["enlarge", "shrink", "wider-shorter", "narrower-taller", "enlarge-by-one", "one-pixel"])
+def test_resize_matches_sharp_fill_exactly(size):
+    arr = soft_edged()
+    width, height = size
+    assert np.array_equal(ops.resize_exact(arr, width, height), sharp_fill_reference(arr, width, height))
+
+
+@needs_sharp
+def test_fit_to_canvas_enlarged_edges_match_sharp_not_pillow():
+    # The Sandbox live check: enlarging with Pillow's LANCZOS left edge alpha
+    # far from sharp's. The service must now match sharp exactly.
+    arr = soft_edged()
+    out = ops.fit_to_canvas(arr, targetWidthPx=100, targetHeightPx=75, canvasWidthPx=120, max_pixels=MAX_PIXELS)
+    reference = sharp_fill_reference(arr, 100, 75)
+    assert np.array_equal(out[:, 10:110], reference)
+    assert (out[:, :10] == 0).all() and (out[:, 110:] == 0).all()
+    pillow = np.array(Image.fromarray(arr, "RGBA").resize((100, 75), Image.Resampling.LANCZOS))
+    assert np.abs(pillow[..., 3].astype(int) - reference[..., 3].astype(int)).max() > 32   # the old mismatch
+
+
+def test_resize_at_the_same_size_returns_the_pixels_without_node(tmp_path):
+    arr = soft_edged()
+    out = ops.resize_exact(arr, 40, 30, compressor=SharpPngCompressor(node=str(tmp_path / "no-node")))
+    assert np.array_equal(out, arr) and out is not arr
+
+
+def test_fit_to_canvas_without_node_fails_the_image_with_dependency_missing(tmp_path):
+    missing = SharpPngCompressor(node=str(tmp_path / "no-node"))
+    params = {"targetWidthPx": 8, "targetHeightPx": 6, "canvasWidthPx": 10}
+    with pytest.raises(ImageFailure) as exc:
+        ops.run_operation("fit_to_canvas", png(soft_edged()), {}, params, max_pixels=MAX_PIXELS, compressor=missing)
+    assert exc.value.code == "DEPENDENCY_MISSING"
+
+
+def test_run_operation_passes_the_sharp_helper_to_fit_to_canvas():
+    calls = []
+
+    class Recorder:
+        def resize(self, pixels, width, height):
+            calls.append((pixels.shape, width, height))
+            return np.full((height, width, 4), 7, dtype=np.uint8)
+
+    params = {"targetWidthPx": 3, "targetHeightPx": 2, "canvasWidthPx": 5}
+    out = ops.run_operation("fit_to_canvas", png(rgba(4, 4, (1, 1, 1, 255))), {}, params, max_pixels=MAX_PIXELS, compressor=Recorder())
+    assert calls == [((4, 4, 4), 3, 2)]
+    _, pixels = decode(out.data)
+    assert pixels.shape == (2, 5, 4) and (pixels[:, 1:4] == 7).all() and (pixels[:, [0, 4]] == 0).all()
 
 # ---- compress ---------------------------------------------------------------------------
 

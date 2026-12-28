@@ -30,7 +30,7 @@ PRE_AUTH = {"Authorization": "Bearer pre-token"}
 
 class FakePngCompressor:
     """Stands in for sharp so these HTTP tests need no Node.js; compression
-    quality is covered against real sharp in test_postprocessing_ops.py."""
+    and resizing are covered against real sharp in test_postprocessing_ops.py."""
 
     def __init__(self):
         self.calls = []
@@ -40,6 +40,10 @@ class FakePngCompressor:
         buffer = BytesIO()
         Image.fromarray(np.ascontiguousarray(pixels), "RGBA").save(buffer, format="PNG")
         return buffer.getvalue()
+
+    def resize(self, pixels, width, height):
+        # Geometry only; sharp's resize is covered in test_postprocessing_ops.py.
+        return np.array(Image.fromarray(np.ascontiguousarray(pixels), "RGBA").resize((width, height), Image.Resampling.NEAREST))
 
     def probe(self):
         return {"available": True}

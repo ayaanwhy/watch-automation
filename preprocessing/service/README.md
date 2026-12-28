@@ -166,7 +166,7 @@ are local files.
 | `remove_shadows` | `alphaThreshold` 0–255 (default 90) | none | Pixels with alpha below the threshold become fully transparent; rotate 90° clockwise; trim all four sides to the remaining alpha. If nothing visible remains (a fully transparent input, or every pixel below the threshold), the image is `skipped` and returned unchanged. |
 | `trim_necklace` | none | none | Crop left, right and bottom to the alpha bounding box; the top stays at row 0. Metrics `width`, `height`. A fully transparent input is `skipped` and returned unchanged (metrics are its own size). |
 | `pad` | none | `top`, `bottom` (integers ≥ 0, required) | Add transparent rows above and below; the original pixels are copied unchanged. `top = bottom = 0` returns the original unchanged, as `completed`. |
-| `fit_to_canvas` | none | `targetWidthPx`, `targetHeightPx`, `canvasWidthPx` (integers ≥ 1, required) | Resize to the target (Lanczos, premultiplied alpha), then place on a transparent canvas `canvasWidthPx × targetHeightPx` at x = ⌊(canvas − target) / 2⌋, y = 0. A target wider than the canvas fails that image with `INVALID_PARAMS`. |
+| `fit_to_canvas` | none | `targetWidthPx`, `targetHeightPx`, `canvasWidthPx` (integers ≥ 1, required) | Resize to the target with sharp's `resize(w, h, {fit: 'fill'})` (default lanczos3, premultiplied alpha; see [fit_to_canvas resizing](#fit_to_canvas-resizing)), then place on a transparent canvas `canvasWidthPx × targetHeightPx` at x = ⌊(canvas − target) / 2⌋, y = 0. A target wider than the canvas fails that image with `INVALID_PARAMS`. |
 
 Every output is PNG (`image/png`), named `<input stem>.png`. Inputs may be
 PNG, JPEG or WebP. EXIF orientation is never applied (matching the Sandbox):
@@ -199,7 +199,7 @@ Existing codes reused here: `INVALID_REQUEST`, `INVALID_FILENAME`,
 `IMAGE_DIMENSIONS_EXCEEDED` (per image), `QUEUE_FULL` (429),
 `JOB_NOT_FINISHED` (409), plus `URL_INPUT_UNAVAILABLE` (503) when no
 allow-list is configured and `DEPENDENCY_MISSING` (per image) when `compress`
-cannot run Node.js/sharp.
+or `fit_to_canvas` cannot run Node.js/sharp.
 
 **Source fetching and SSRF.** URL inputs are accepted only for hosts in
 `WPA_POSTPROCESSING_ALLOWED_HOSTS`. Every name is resolved before connecting
@@ -289,7 +289,7 @@ Post-processing API:
 | --- | --- | --- |
 | `WPA_POSTPROCESSING_API_TOKEN` | none | Bearer token for the post-processing routes only. They return `503 AUTH_NOT_CONFIGURED` until it is set. |
 | `WPA_POSTPROCESSING_DATA_DIR` | `~/.local/state/wpa-postprocessing/jobs` | Post-processing job metadata, inputs and outputs (separate from preprocessing). |
-| `WPA_POSTPROCESSING_NODE` | `node` on `PATH` (image: `/usr/local/bin/node`) | Node.js used for `compress` (sharp). |
+| `WPA_POSTPROCESSING_NODE` | `node` on `PATH` (image: `/usr/local/bin/node`) | Node.js used for `compress` and the `fit_to_canvas` resize (sharp). |
 | `WPA_POSTPROCESSING_ALLOWED_HOSTS` | empty | Comma-separated hosts the service may fetch from: `cdn.example.com`, `cdn.example.com:8443`, or `*.example.com` (subdomains only, not the apex). Empty disables URL input (`503 URL_INPUT_UNAVAILABLE`); multipart still works. |
 | `WPA_POSTPROCESSING_ALLOW_HTTP` | `0` | `1` permits `http://` sources. For local or staging object stores only. |
 | `WPA_POSTPROCESSING_ALLOW_PRIVATE_NETWORKS` | `0` | `1` permits allow-listed hosts that resolve to private or loopback addresses. For staging only; this removes the SSRF address check. |
@@ -333,7 +333,7 @@ the processing dependencies, install `preprocessing/service/requirements.txt`
 with the CUDA-compatible constraints for the target machine.
 
 Post-processing tests are CPU-only and use the same test requirements. The
-`compress` quality tests also need Node.js (18.17+) and sharp: in a
+`compress` and `fit_to_canvas` tests also need Node.js (18.17+) and sharp: in a
 development checkout the repository's own `node_modules` provides sharp;
 elsewhere run `npm ci` in `preprocessing/service/png_compress`. Without them
 those tests are skipped with the reason shown.
@@ -346,8 +346,8 @@ PYTHONPATH=. python -m pytest -p no:cacheprovider -q preprocessing/service/tests
 allow-list, DNS and redirect checks against a local HTTP server, and
 `test_postprocessing_api.py` the routes, separate tokens, validation,
 per-image failures and skips, idempotency and `409` conflicts, cancellation,
-restart and queue independence (its compressor is a stand-in; real sharp
-output quality is tested in `test_postprocessing_ops.py`).
+restart and queue independence (its sharp helper is a stand-in; real sharp
+compression and resizing are tested in `test_postprocessing_ops.py`).
 
 **Acceptance against the reference implementation.**
 `tests/acceptance/` compares service output with the reference outputs the
@@ -464,6 +464,21 @@ effort: pngEffort, dither: 1})` on the RGBA pixels the service decoded.
   `node_modules`. Both paths call `require_bsd_quantiser()` first and refuse
   to compress (`DEPENDENCY_MISSING`) unless sharp loads and reports
   libimagequant 2.4.1; there is no fallback encoder.
+
+### fit_to_canvas resizing
+
+The resize runs in the same Node helper (`compress-png.mjs --resize`, called
+by `SharpPngCompressor.resize`): sharp's `resize(w, h, {fit: 'fill', kernel:
+'lanczos3'})` on the decoded RGBA, which is the call the Sandbox makes. It
+replaced Pillow's `LANCZOS`, which matched sharp when shrinking (within 2
+levels) but not when enlarging: libvips handles the image edges differently,
+and the Sandbox's live check found edge alpha off by up to about 160. Tests
+compare the service against sharp reading the PNG directly for enlarging,
+shrinking and mixed sizes, and require an exact match. A resize to the same
+size returns the pixels unchanged without starting Node (sharp does the same).
+There is no Pillow fallback: without Node.js/sharp the image fails with
+`DEPENDENCY_MISSING`. The quantiser check does not apply, since resizing does
+not use libimagequant.
 
 Use one Uvicorn process/one container per GPU until measured otherwise; each
 process owns one serialized GPU queue. Ensure the host job directory is

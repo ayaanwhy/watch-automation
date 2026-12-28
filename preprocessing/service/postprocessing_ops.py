@@ -223,27 +223,25 @@ def pad(pixels: np.ndarray, *, top: int, bottom: int, max_pixels: int) -> np.nda
     return out
 
 
-def resize_exact(pixels: np.ndarray, width: int, height: int) -> np.ndarray:
-    """Resize to exactly width x height (no aspect correction).
-
-    Pillow's LANCZOS (a=3) resizes RGBA in premultiplied-alpha space, the same
-    semantics as sharp's default lanczos3 resize. The two libraries' kernels
-    are not bit-identical, so acceptance comparisons for fit_to_canvas may need
-    a small tolerance (see tests/acceptance/README.md).
-    """
-    image = Image.fromarray(np.ascontiguousarray(pixels), "RGBA")
-    if image.size == (width, height):
-        return pixels.copy()
-    return np.array(image.resize((width, height), Image.Resampling.LANCZOS), dtype=np.uint8)
+def resize_exact(pixels: np.ndarray, width: int, height: int, *, compressor: SharpPngCompressor | None = None) -> np.ndarray:
+    """Resize to exactly width x height (no aspect correction) with sharp's
+    `resize(width, height, {fit: 'fill'})`, default lanczos3 kernel in
+    premultiplied alpha: the call the Sandbox makes, so enlarging and
+    shrinking both match it exactly. There is no Pillow fallback: without
+    Node.js/sharp the image fails with DEPENDENCY_MISSING."""
+    try:
+        return (compressor or default_compressor()).resize(pixels, width, height)
+    except PngCompressionError as exc:
+        raise ImageFailure(exc.code, str(exc)) from exc
 
 
-def fit_to_canvas(pixels: np.ndarray, *, targetWidthPx: int, targetHeightPx: int, canvasWidthPx: int, max_pixels: int) -> np.ndarray:
+def fit_to_canvas(pixels: np.ndarray, *, targetWidthPx: int, targetHeightPx: int, canvasWidthPx: int, max_pixels: int, compressor: SharpPngCompressor | None = None) -> np.ndarray:
     """Resize to exactly target W x H, then place on a transparent canvas of
     canvasWidthPx x targetHeightPx at top = 0, x = floor((canvas - target) / 2)."""
     if targetWidthPx > canvasWidthPx:
         raise ImageFailure("INVALID_PARAMS", "'targetWidthPx' must not exceed 'canvasWidthPx'.")
     _check_output_pixels(canvasWidthPx, targetHeightPx, max_pixels)
-    resized = resize_exact(pixels, targetWidthPx, targetHeightPx)
+    resized = resize_exact(pixels, targetWidthPx, targetHeightPx, compressor=compressor)
     canvas = np.zeros((targetHeightPx, canvasWidthPx, 4), dtype=np.uint8)
     x = (canvasWidthPx - targetWidthPx) // 2
     canvas[:, x:x + targetWidthPx] = resized
@@ -272,7 +270,8 @@ def run_operation(
 ) -> OperationOutput:
     """Decode `source` and apply one validated operation. Raises ImageFailure
     for per-image failures. An image with nothing to do (fully transparent
-    for remove_shadows/trim_necklace) comes back unchanged with `skipped` set."""
+    for remove_shadows/trim_necklace) comes back unchanged with `skipped` set.
+    `compressor` is the sharp helper, used by `compress` and `fit_to_canvas`."""
     pixels = decode(source, max_pixels=max_pixels)
     if operation == "compress":
         return compress(source, pixels, compressor=compressor, **job_params)
@@ -294,5 +293,5 @@ def run_operation(
             return original_output(source, pixels)
         return _png_output(pad(pixels, max_pixels=max_pixels, **image_params))
     if operation == "fit_to_canvas":
-        return _png_output(fit_to_canvas(pixels, max_pixels=max_pixels, **image_params))
+        return _png_output(fit_to_canvas(pixels, max_pixels=max_pixels, compressor=compressor, **image_params))
     raise ImageFailure("UNSUPPORTED_OPERATION", f"Unsupported operation '{operation}'.")

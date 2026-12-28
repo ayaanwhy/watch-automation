@@ -101,11 +101,11 @@ zeroed first (it is invisible and encoder-dependent). Sizes must match exactly.
 | --- | --- |
 | `compress` | Visually equal: mean abs diff ≤ 2.0 and PSNR ≥ 38 dB (palette choices may differ). |
 | `remove_shadows`, `trim_necklace`, `pad` | Exact (integer geometry; no resampling). |
-| `fit_to_canvas` | Exact by default. The resize uses Pillow's Lanczos-3 in premultiplied alpha; if the reference uses sharp's default lanczos3, edge pixels may differ by a few levels. Agree a tolerance with the Sandbox team (e.g. `{"maxAbs": 3, "meanAbs": 0.5}`) rather than loosening the default silently. |
+| `fit_to_canvas` | Exact. The resize is sharp's `resize(w, h, {fit: 'fill'})` with its default lanczos3 kernel, the reference's own call, so no tolerance is needed. |
 
 Behaviour already decided with the Sandbox team, which the fixtures should
 confirm: a fully transparent `remove_shadows` input is skipped and returned
 unchanged (as for `trim_necklace`); EXIF orientation is not applied; `pad`
-with 0/0 returns the original as `completed`; `compress` is PNG only. Still
-open: whether `remove_shadows` trims by `alpha > 0`, and the exact resize
-kernel for `fit_to_canvas` (see the tolerance note above).
+with 0/0 returns the original as `completed`; `compress` is PNG only. `fit_to_canvas`
+resizes with sharp's default lanczos3, as agreed. Still open: whether
+`remove_shadows` trims by `alpha > 0`.
